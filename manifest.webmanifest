@@ -1,0 +1,14 @@
+{
+  "name": "Mon assiette cholestérol",
+  "short_name": "Cholestérol",
+  "description": "Évalue tes repas selon leur effet sur le cholestérol, en tenant compte de ta semaine.",
+  "lang": "fr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1d4d36",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

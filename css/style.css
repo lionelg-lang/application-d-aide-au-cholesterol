@@ -1,0 +1,148 @@
+/* Mon assiette cholestérol : styles mobiles, thème clair et sombre */
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0f1713);
+  --ink:light-dark(#16201b,#e8efe9);
+  --mute:light-dark(#5b665f,#9fb0a5);
+  --line:light-dark(#dfe6e1,#25332b);
+  --card:light-dark(#f4f7f5,#17231d);
+  --brand:#1d4d36;
+  --brand-ink:#ffffff;
+  --accent:light-dark(#1d4d36,#7fd3a2);
+  --warn:light-dark(#fff4dc,#3a2c0c);
+  --warn-ink:light-dark(#6b4a00,#ffd98a);
+  --bad:#c0352b;
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Lexend,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+h1,h2,h3{line-height:1.1;margin:0}
+h2{font-size:22px;margin:28px 0 10px}
+h3{font-size:17px;margin:22px 0 8px}
+p{margin:0 0 10px}
+code{overflow-wrap:anywhere;font-size:14px}
+a{color:var(--accent)}
+.scroll{overflow-x:auto}
+
+/* En-tête pleine largeur */
+.top{background:var(--brand);color:var(--brand-ink);padding:calc(18px + env(safe-area-inset-top)) 18px 18px}
+.top h1{font-size:clamp(26px,7vw,40px);font-weight:700}
+.sub{margin:6px 0 0;opacity:.85}
+.disclaimer{margin:0;padding:10px 18px;background:var(--warn);color:var(--warn-ink);font-size:14px}
+.disclaimer a{color:inherit}
+
+main{max-width:720px;margin:0 auto;padding:16px 18px 24px}
+
+/* Formulaires */
+label.big{display:block;font-size:20px;font-weight:700;margin-bottom:8px}
+textarea,input,select{font:inherit;font-size:16px;color:inherit;background:var(--bg);border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;width:100%}
+textarea:focus,input:focus,select:focus,button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.row > input{flex:1 1 140px}
+.row > .field{flex:1 1 150px}
+.field{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+.field input,.field select,.field textarea{color:var(--ink)}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:15px}
+.check input{width:22px;height:22px;flex:none;margin-top:2px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.grid .wide{grid-column:1/-1}
+button,.filebtn{font:inherit;font-size:16px;min-height:44px;border-radius:12px;padding:10px 16px;cursor:pointer;border:1.5px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.primary{background:var(--brand);color:var(--brand-ink);width:100%;font-weight:700}
+.ghost{background:transparent;color:var(--accent);border-color:var(--accent)}
+.danger{background:transparent;color:var(--bad);border-color:var(--bad)}
+.small{min-height:36px;padding:4px 10px;font-size:14px}
+.msg{font-size:14px;color:var(--mute);min-height:1em}
+.msg.err{color:var(--bad)}
+.hint{font-size:14px;color:var(--mute)}
+.todo{background:var(--warn);color:var(--warn-ink);padding:10px 12px;border-radius:12px;font-size:14px;margin:6px 0 0}
+
+/* Puces (produits scannés, mots perso) */
+.chips{list-style:none;padding:0;margin:6px 0;display:flex;flex-wrap:wrap;gap:6px}
+.chips li{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 6px 4px 12px;display:flex;align-items:center;gap:6px;font-size:14px}
+.chips button{min-height:32px;padding:0 10px;background:none;color:var(--mute);border:0}
+
+/* Verdict : la "photo" de l'écran */
+.verdict{margin-top:18px;border-radius:18px;overflow:hidden;border:1px solid var(--line)}
+.verdict .head{padding:18px;color:#fff}
+.verdict .head .lvl{font-size:clamp(28px,8vw,40px);font-weight:700;line-height:1.05}
+.verdict .head p{margin:6px 0 0;opacity:.92;font-size:14px}
+.scale{display:flex;gap:4px;margin-top:12px}
+.scale span{flex:1;height:8px;border-radius:4px;background:rgba(255,255,255,.3)}
+.scale span.on{background:#fff}
+.alert{background:var(--bad);color:#fff;padding:12px 18px;font-weight:500}
+.advice{background:var(--warn);color:var(--warn-ink);padding:10px 18px;font-size:14px}
+.items{list-style:none;margin:0;padding:0}
+.items > li{padding:14px 18px;border-top:1px solid var(--line)}
+.items .name{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
+.items .name strong{font-size:17px}
+.tag{font-size:13px;font-weight:700;padding:2px 10px;border-radius:999px;color:#fff;white-space:nowrap}
+.items .cat{font-size:13px;color:var(--mute)}
+.items ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+.items li li{margin-bottom:3px}
+.rel{font-size:12px;color:var(--mute)}
+.unknown{background:var(--card);padding:14px 18px;border-top:1px solid var(--line)}
+.unknown .row{align-items:center}
+.unknown select{flex:1 1 160px}
+.actions{padding:14px 18px;border-top:1px solid var(--line);display:grid;gap:8px}
+
+/* Barres de la semaine */
+.bars{display:grid;gap:10px}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:14px}
+.bar .track{grid-column:1/-1;height:10px;border-radius:5px;background:var(--card);border:1px solid var(--line);position:relative;overflow:hidden}
+.bar .fill{height:100%;border-radius:5px}
+.bar .mark{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);opacity:.6}
+.satbox{border-radius:14px;padding:14px;background:var(--card);border:1px solid var(--line)}
+.satbox .num{font-size:34px;font-weight:700;line-height:1}
+
+/* Journal */
+.day{margin:12px 0}
+.day h4{margin:0 0 6px;font-size:15px;color:var(--mute);font-weight:500}
+.entry{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.entry .dot{width:12px;height:12px;border-radius:50%;margin-top:6px;flex:none}
+.entry .txt{flex:1}
+.entry .txt small{color:var(--mute);display:block}
+
+/* Conseils et habitudes */
+.tips,.habits{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.tips li{padding:12px 14px;border-radius:12px;background:var(--card);border-left:5px solid var(--mute);font-size:15px}
+.tips li.stop{border-left-color:var(--bad)}
+.tips li.warn{border-left-color:#c27c0e}
+.tips li.go{border-left-color:#1b7a43}
+.habits li{border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.habits label{display:flex;gap:12px;align-items:flex-start;font-weight:500}
+.habits input{width:24px;height:24px;flex:none;margin-top:1px;accent-color:var(--brand)}
+.habits details{margin:6px 0 0 36px;font-size:14px;color:var(--mute)}
+.habits summary{cursor:pointer;min-height:32px}
+.dots{display:flex;gap:4px;margin:8px 0 0 36px}
+.dots span{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--accent)}
+.dots span.on{background:var(--accent)}
+.warnbox{background:var(--warn);color:var(--warn-ink);border-radius:14px;padding:14px 16px}
+
+/* Tableau des règles */
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:start;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:500}
+
+/* Barre d'onglets en bas */
+.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+.tabs a{min-height:56px;display:flex;align-items:center;justify-content:center;text-decoration:none;color:var(--mute);font-size:14px;font-weight:500;border-top:3px solid transparent}
+.tabs a.on{color:var(--accent);border-top-color:var(--accent)}
+
+/* Fenêtres */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;z-index:10;padding:12px}
+.overlay[hidden]{display:none}
+.sheet{background:var(--bg);color:var(--ink);border-radius:18px;padding:18px;width:100%;max-width:520px;display:grid;gap:12px;margin-bottom:env(safe-area-inset-bottom)}
+.sheet h2{margin:0}
+video{width:100%;border-radius:12px;background:#000;aspect-ratio:4/3;object-fit:cover}
+
+@media(max-width:600px){
+  table{font-size:13px}
+  .stack thead{display:none}
+  .stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}
+  .stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}
+  .stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}
+  .stack td:empty{display:none}
+}
+@media(prefers-reduced-motion:no-preference){.bar .fill{transition:width .3s}}

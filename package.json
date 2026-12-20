@@ -1,0 +1,11 @@
+{
+  "name": "cholesterol-coach",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Aide à la décision alimentaire pour baisser le cholestérol. Aucune dépendance.",
+  "scripts": {
+    "test": "node tests/engine.test.js",
+    "start": "python3 -m http.server 8000"
+  }
+}

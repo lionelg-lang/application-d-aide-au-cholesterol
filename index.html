@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mon assiette cholestérol</title>
+<meta name="claude:search" content="Application mobile qui évalue un repas ou un produit scanné selon son effet sur le cholestérol, avec un verdict nuancé en cinq niveaux qui tient compte de ce qui a été mangé dans la semaine. Elle tient un journal des repas, affiche un bilan hebdomadaire en barres et propose des habitudes alimentaires à cocher. Sorte de coach nutritionnel ou de journal alimentaire.">
+<meta name="theme-color" content="#1d4d36">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="top">
+  <h1>Mon assiette cholestérol</h1>
+  <p class="sub">Ce que tu manges, jugé sur ta semaine</p>
+</header>
+
+<p class="disclaimer" role="note">
+  <strong>Aide à la décision, pas un avis médical.</strong>
+  Elle ne remplace pas ton médecin ou un diététicien, surtout sous <span class="tt-name">traitement</span>.
+  <a href="#profil">Détails</a>
+</p>
+
+<main>
+  <!-- ============ 1. ÉVALUER ============ -->
+  <section id="v-evaluer" class="view">
+    <form id="meal-form" autocomplete="off">
+      <label for="meal-text" class="big">Qu'est-ce que tu manges ?</label>
+      <textarea id="meal-text" rows="3" placeholder="ex. saumon, riz complet et brocolis"></textarea>
+
+      <div class="row">
+        <button type="button" id="btn-scan" class="ghost">Scanner un produit</button>
+        <input id="barcode" inputmode="numeric" pattern="[0-9]*" placeholder="ou tape le code-barres" aria-label="Code-barres">
+        <button type="button" id="btn-code" class="ghost">OK</button>
+      </div>
+      <p id="scan-msg" class="msg" aria-live="polite"></p>
+      <ul id="scanned" class="chips"></ul>
+
+      <div class="row">
+        <label class="field">Repas
+          <select id="meal-type">
+            <option>Petit-déjeuner</option><option>Déjeuner</option><option>Dîner</option><option>Collation</option>
+          </select>
+        </label>
+        <label class="field">Quand
+          <input type="datetime-local" id="meal-when">
+        </label>
+      </div>
+      <button type="submit" class="primary">Évaluer</button>
+    </form>
+
+    <div id="result" aria-live="polite"></div>
+  </section>
+
+  <!-- ============ 2. SEMAINE ============ -->
+  <section id="v-semaine" class="view" hidden>
+    <h2>Tes 7 derniers jours</h2>
+    <div id="week-sat"></div>
+    <h3>À surveiller (seuils)</h3>
+    <div id="week-limits" class="bars"></div>
+    <h3>Objectifs positifs</h3>
+    <div id="week-goals" class="bars"></div>
+    <h3>Journal</h3>
+    <div id="journal"></div>
+    <h3>Sauvegarde</h3>
+    <p class="hint">Tes données restent sur ce téléphone. Exporte-les de temps en temps.</p>
+    <div class="row">
+      <button type="button" id="btn-export" class="ghost">Copier / télécharger mes données</button>
+      <label class="ghost filebtn">Importer<input type="file" id="file-import" accept="application/json,.json" hidden></label>
+    </div>
+    <p id="io-msg" class="msg" aria-live="polite"></p>
+  </section>
+
+  <!-- ============ 3. HABITUDES ============ -->
+  <section id="v-habitudes" class="view" hidden>
+    <h2>Pour ta semaine</h2>
+    <ul id="tips" class="tips"></ul>
+    <h2>Habitudes à prendre</h2>
+    <p class="hint">Coche ce que tu as fait aujourd'hui. Les pastilles montrent les 7 derniers jours.</p>
+    <ul id="habits" class="habits"></ul>
+  </section>
+
+  <!-- ============ 4. PROFIL ============ -->
+  <section id="v-profil" class="view" hidden>
+    <h2>Avertissement</h2>
+    <div class="warnbox">
+      <p>Cette application donne des repères alimentaires généraux pour aider à baisser le cholestérol. Elle <strong>ne remplace pas l'avis de ton médecin ou d'un diététicien</strong>, en particulier si tu suis un <span class="tt-name">traitement</span>.</p>
+      <p>N'arrête et ne modifie jamais ton traitement sans avis médical. Les seuils de fréquence sont indicatifs et réglables.</p>
+    </div>
+
+    <h2>Ton profil</h2>
+    <form id="profile-form" class="grid">
+      <label class="field">Âge <input id="p-age" type="number" inputmode="numeric" min="18" max="110"></label>
+      <label class="field">Sexe
+        <select id="p-sex"><option value="">Non précisé</option><option value="homme">Homme</option><option value="femme">Femme</option></select>
+      </label>
+      <label class="field">Poids (kg) <input id="p-weight" type="number" inputmode="decimal" step="0.1"></label>
+      <label class="field">Taille (cm) <input id="p-height" type="number" inputmode="numeric"></label>
+      <p id="p-bmi" class="wide hint"></p>
+      <label class="field wide">Traitement <input id="p-treatment" type="text"></label>
+
+      <p class="wide todo">À compléter : ces informations n'ont pas été fournies. Elles ne modifient pas les calculs, sauf la case triglycérides.</p>
+      <label class="field wide">Type de cholestérol concerné
+        <select id="p-choltype">
+          <option value="">Non précisé</option>
+          <option>LDL élevé</option><option>Cholestérol total élevé</option>
+          <option>HDL bas</option><option>Triglycérides élevés</option><option>Plusieurs anomalies</option>
+        </select>
+      </label>
+      <label class="field">Dernier LDL <input id="p-ldl" type="text" placeholder="ex. 1,60 g/L"></label>
+      <label class="field">Objectif LDL du médecin <input id="p-ldltarget" type="text" placeholder="ex. < 1,00 g/L"></label>
+      <label class="check wide"><input id="p-tg" type="checkbox"> Mes triglycérides sont élevés selon mon bilan (les seuils sucres et alcool sont alors réduits)</label>
+      <label class="field wide">Consignes de mon médecin <textarea id="p-notes" rows="2"></textarea></label>
+      <button type="submit" class="primary wide">Enregistrer</button>
+      <p id="p-msg" class="msg wide" aria-live="polite"></p>
+    </form>
+
+    <h2>Mes mots ajoutés</h2>
+    <ul id="words" class="chips"></ul>
+
+    <h2>Règles utilisées</h2>
+    <p class="hint">Seuils sur 7 jours glissants. Modifiables dans <code>js/config.js</code> et <code>js/foods.js</code>. Fiabilité : admis, indicatif ou incertain.</p>
+    <div class="scroll">
+      <table class="stack rules">
+        <thead><tr><th>Catégorie</th><th>Dans le seuil</th><th>Au-delà</th><th>Seuil / sem.</th><th>Objectif</th><th>Fiabilité</th></tr></thead>
+        <tbody id="rules"></tbody>
+      </table>
+    </div>
+    <p id="rules-extra" class="hint"></p>
+
+    <h2>Effacer</h2>
+    <button type="button" id="btn-wipe" class="danger">Effacer toutes mes données</button>
+  </section>
+</main>
+
+<nav class="tabs" aria-label="Navigation">
+  <a href="#evaluer" data-v="evaluer">Évaluer</a>
+  <a href="#semaine" data-v="semaine">Semaine</a>
+  <a href="#habitudes" data-v="habitudes">Habitudes</a>
+  <a href="#profil" data-v="profil">Profil</a>
+</nav>
+
+<!-- Caméra -->
+<div id="scanner" class="overlay" hidden>
+  <div class="sheet">
+    <video id="video" playsinline muted></video>
+    <p>Vise le code-barres du produit.</p>
+    <button type="button" id="btn-scan-close" class="ghost">Fermer</button>
+  </div>
+</div>
+
+<!-- Avertissement au premier lancement -->
+<div id="welcome" class="overlay" hidden>
+  <div class="sheet">
+    <h2>Avant de commencer</h2>
+    <p>Cette application t'aide à choisir tes aliments pour faire baisser ton cholestérol. Elle <strong>ne remplace pas l'avis de ton médecin ou d'un diététicien</strong>, surtout si tu prends un <span class="tt-name">traitement</span>.</p>
+    <p>Ses seuils sont des repères indicatifs, réglables. En cas de doute, c'est ton médecin qui tranche.</p>
+    <button type="button" id="btn-accept" class="primary">J'ai compris</button>
+  </div>
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,125 @@
+/* =====================================================================
+   config.js : TOUS les réglages modifiables de l'application.
+   ---------------------------------------------------------------------
+   Règle d'or : aucun seuil n'est caché ailleurs dans le code.
+   Chaque valeur chiffrée porte une mention de fiabilité :
+     [ADMIS]      principe ou valeur largement repris par les
+                  recommandations de santé publique / sociétés savantes ;
+     [INDICATIF]  ordre de grandeur raisonnable mais choisi pour l'app,
+                  sans source unique : à ajuster avec ton médecin ;
+     [INCERTAIN]  sujet discuté dans la littérature : valeur prudente,
+                  à valider avec ton médecin ou ton diététicien.
+   ===================================================================== */
+
+/* ---------- 1. Fenêtre de calcul de la fréquence ---------- */
+export const WINDOW_DAYS = 7;          // période glissante (jours) servant à juger la fréquence
+export const HISTORY_KEEP_DAYS = 90;   // durée de conservation du journal sur le téléphone
+
+/* ---------- 2. Niveaux de verdict (du meilleur au pire) ---------- */
+// score : sert aux calculs de moyenne d'un repas. Ne change que les libellés
+// et couleurs si tu veux, l'ordre et les scores doivent rester cohérents.
+export const LEVELS = {
+  excellent:   { score:  2, label: 'Excellent choix',                 short: 'Excellent',  color: '#1b7a43' },
+  bon:         { score:  1, label: 'Bon choix',                       short: 'Bon',        color: '#4f9a3c' },
+  neutre:      { score:  0, label: 'Neutre',                          short: 'Neutre',     color: '#6b7280' },
+  occasionnel: { score: -1, label: 'Acceptable occasionnellement',    short: 'Occasionnel',color: '#c27c0e' },
+  limiter:     { score: -2, label: 'À limiter',                       short: 'À limiter',  color: '#c0352b' },
+};
+export const LEVEL_ORDER = ['limiter', 'occasionnel', 'neutre', 'bon', 'excellent'];
+
+/* ---------- 3. Règles de fréquence (logique explicite) ----------
+   Pour chaque aliment d'une catégorie :
+     dejaMange = portions de cette catégorie sur les WINDOW_DAYS derniers jours
+     total     = dejaMange + portions du repas évalué
+   - total <= maxPerWeek             -> niveau "withinLimit" de la catégorie
+   - total >  maxPerWeek             -> niveau "overLimit"
+   - total >  maxPerWeek * HEAVY_FACTOR -> niveau "limiter" + message renforcé
+   Budget global "graisses saturées" : si la somme des portions de toutes les
+   catégories marquées satRich dépasse SAT_BUDGET_PER_WEEK, chaque aliment
+   satRich du repas perd encore un niveau (sans descendre sous "limiter").    */
+export const FREQ = {
+  HEAVY_FACTOR: 2,            // [INDICATIF] au-delà du double du seuil : alerte forte
+  SAT_BUDGET_PER_WEEK: 6,     // [INDICATIF] portions cumulées d'aliments riches en graisses saturées par semaine
+};
+
+/* ---------- 4. Combinaison des aliments d'un repas ----------
+   Verdict du repas = moyenne des scores des aliments (pondérée par les portions),
+   arrondie au niveau le plus proche, MAIS plafonnée : le repas ne peut pas être
+   meilleur que (score du pire aliment + MEAL_CAP_GAP).
+   Exemple : salade (excellent, +2) + charcuterie hors limite (-2)
+   -> moyenne 0, plafond -2 + 2 = 0 -> "Neutre", et non "Bon".               */
+export const MEAL = {
+  MEAL_CAP_GAP: 2,
+  // Un aliment en conflit avec ton traitement (pamplemousse, levure de riz
+  // rouge) fait passer tout le repas en "À limiter".
+  TREATMENT_ALERT_FORCES_LIMITER: true,
+};
+
+/* ---------- 4 bis. Lecture du texte libre ---------- */
+export const PARSE = {
+  MAX_PORTIONS_PER_ITEM: 5,   // "12 biscuits" compte pour 5 portions au plus
+};
+
+/* ---------- 5. Profil : effets des réglages ---------- */
+export const PROFILE_RULES = {
+  // Si tu indiques des triglycérides élevés (selon ton bilan), les seuils des
+  // catégories marquées tgSensitive (sucres, boissons sucrées, alcool) sont
+  // multipliés par ce facteur (arrondi inférieur, minimum 0).
+  TG_FACTOR: 0.5,             // [INDICATIF]
+};
+
+/* ---------- 6. Produits scannés (valeurs pour 100 g) ----------
+   Seuils "feux tricolores" de l'agence britannique des aliments (FSA),
+   repris ici comme repères pratiques. [ADMIS comme repère d'étiquetage,
+   source : FSA, guide front-of-pack, à vérifier sur food.gov.uk]
+   Fibres : allégations "source de fibres" (>= 3 g/100 g) et "riche en fibres"
+   (>= 6 g/100 g) du règlement (CE) n° 1924/2006 [ADMIS].                      */
+export const SCAN = {
+  SAT_LOW: 1.5,       // g de graisses saturées / 100 g : faible
+  SAT_HIGH: 5,        // g / 100 g : élevé
+  SAT_LOW_DRINK: 0.75,// boissons, g / 100 ml
+  SAT_HIGH_DRINK: 2.5,
+  SUGAR_HIGH: 22.5,   // g de sucres / 100 g : élevé
+  SUGAR_HIGH_DRINK: 11.25,
+  FIBER_SOURCE: 3,    // g / 100 g
+  FIBER_RICH: 6,      // g / 100 g
+  // Points de score (même échelle que LEVELS) :
+  POINTS: {
+    satLow: +1, satHigh: -2, satMid: -0.5,
+    fiberSource: +0.5, fiberRich: +1,
+    sugarHigh: -1,
+    palmOil: -1,               // huile de palme ou de coprah : riche en graisses saturées [ADMIS]
+    hydrogenated: -2,          // huile partiellement hydrogénée : source d'acides gras trans [ADMIS]
+  },
+  API_URL: 'https://world.openfoodfacts.org/api/v2/product/',
+  API_FIELDS: 'product_name,product_name_fr,brands,nutriments,categories_tags,ingredients_text_fr,ingredients_text,ingredients_analysis_tags,quantity',
+};
+
+/* ---------- 7. Objectifs hebdomadaires "positifs" ----------
+   Utilisés par le tableau de la semaine et les suggestions d'habitudes.
+   (Définis par catégorie dans foods.js via minPerWeek.)                       */
+
+/* ---------- 8. Traitement ----------
+   Laissé vide volontairement : ce code est public. Saisis ton traitement
+   dans l'onglet Profil de l'app ; il reste sur ton téléphone et s'affiche
+   dans les avertissements. Les alertes d'interaction (pamplemousse, levure
+   de riz rouge, stérols) sont définies dans foods.js.                        */
+export const TREATMENT = {
+  name: '',            // nom affiché si le profil ne précise rien
+};
+
+/* ---------- 9. Profil par défaut ----------
+   Tout est vide : ce code est public. Tes données se saisissent dans
+   l'onglet Profil et restent sur ton téléphone (localStorage).             */
+export const DEFAULT_PROFILE = {
+  age: '',
+  sex: '',
+  weightKg: '',
+  heightCm: '',
+  treatment: TREATMENT.name,
+  cholType: '',        // LDL, HDL bas, total, triglycérides... (non précisé)
+  ldl: '',             // dernière valeur de LDL (g/L ou mmol/L)
+  ldlTarget: '',       // objectif fixé par ton médecin
+  tgHigh: false,       // triglycérides élevés selon ton bilan ?
+  doctorNotes: '',     // consignes particulières de ton médecin
+};

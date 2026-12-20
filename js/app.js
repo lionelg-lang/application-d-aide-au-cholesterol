@@ -1,0 +1,351 @@
+/* =====================================================================
+   app.js : interface. Toute la logique de verdict est dans engine.js.
+   ===================================================================== */
+import { LEVELS, LEVEL_ORDER, WINDOW_DAYS, FREQ, MEAL, PROFILE_RULES, TREATMENT } from './config.js';
+import { CATEGORIES } from './foods.js';
+import { HABITS } from './habits.js';
+import { store } from './storage.js';
+import { parseMeal, productToItem, evaluateMeal, weekSummary, suggestions, effectiveMax } from './engine.js';
+import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
+
+{
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = x => String(Math.round(x * 10) / 10).replace('.', ',');
+  const pad = n => String(n).padStart(2, '0');
+  const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const localInput = d => `${dayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const fmtDay = ts => new Date(ts).toLocaleDateString('fr-LU', { weekday: 'long', day: 'numeric', month: 'long' });
+  const fmtTime = ts => new Date(ts).toLocaleTimeString('fr-LU', { hour: '2-digit', minute: '2-digit' });
+  const relLabel = { ADMIS: 'repère admis', INDICATIF: 'seuil indicatif', INCERTAIN: 'sujet incertain' };
+
+  let draft = store.draft();
+  let lastEval = null;
+
+  /* ---------------- Navigation par onglets (#evaluer, #semaine...) ---------------- */
+  const VIEWS = ['evaluer', 'semaine', 'habitudes', 'profil'];
+  function route() {
+    const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'evaluer';
+    VIEWS.forEach(id => { $(`v-${id}`).hidden = id !== v; });
+    document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
+    if (v === 'semaine') renderWeek();
+    if (v === 'habitudes') renderHabits();
+    if (v === 'profil') renderProfile();
+    window.scrollTo(0, 0);
+  }
+  addEventListener('hashchange', route);
+
+  /* ---------------- 1. Évaluer ---------------- */
+  function renderScanned() {
+    $('scanned').innerHTML = draft.scanned.map((it, i) =>
+      `<li>${esc(it.label)}<button type="button" data-rm="${i}" aria-label="Retirer ${esc(it.label)}">✕</button></li>`).join('');
+  }
+  $('scanned').addEventListener('click', e => {
+    const i = e.target.dataset.rm;
+    if (i === undefined) return;
+    draft.scanned.splice(Number(i), 1);
+    store.saveDraft(draft);
+    renderScanned();
+  });
+  $('meal-text').addEventListener('input', e => { draft.text = e.target.value; store.saveDraft(draft); });
+
+  function defaultMealType(d = new Date()) {
+    const h = d.getHours();
+    return h < 10 ? 'Petit-déjeuner' : h < 15 ? 'Déjeuner' : h < 18 ? 'Collation' : 'Dîner';
+  }
+
+  function evaluate() {
+    const { items, unknown } = parseMeal(draft.text, store.words());
+    const all = [...items, ...draft.scanned];
+    if (!all.length && !unknown.length) {
+      $('result').innerHTML = '<p class="msg">Écris ce que tu manges ou scanne un produit.</p>';
+      return;
+    }
+    const at = new Date($('meal-when').value || Date.now()).getTime();
+    const ev = all.length ? evaluateMeal(all, store.entries(), store.profile(), at) : { items: [], meal: null };
+    lastEval = { ev, all, at, unknown };
+    renderResult();
+  }
+
+  function scaleHtml(level) {
+    const pos = LEVEL_ORDER.indexOf(level);
+    return `<div class="scale" aria-hidden="true">${LEVEL_ORDER.map((_, i) => `<span class="${i <= pos ? 'on' : ''}"></span>`).join('')}</div>`;
+  }
+
+  function renderResult() {
+    const { ev, unknown } = lastEval;
+    const parts = [];
+    if (ev.meal) {
+      const L = LEVELS[ev.meal.level];
+      parts.push(`<div class="head" style="background:${L.color}">
+        <div class="lvl">${esc(L.label)}</div>
+        <p>Verdict du repas, compte tenu de tes ${WINDOW_DAYS} derniers jours. ${esc(ev.meal.reasons.join(' '))}</p>
+        ${scaleHtml(ev.meal.level)}
+      </div>`);
+    }
+    const alerts = [...new Set(ev.items.map(r => r.alert).filter(Boolean))];
+    alerts.forEach(a => parts.push(`<div class="alert" role="alert">${esc(a)}</div>`));
+    const advices = [...new Set(ev.items.map(r => r.advice).filter(Boolean))];
+    advices.forEach(a => parts.push(`<div class="advice">${esc(a)}</div>`));
+
+    if (ev.items.length) {
+      parts.push(`<ul class="items">${ev.items.map(r => {
+        const L = LEVELS[r.level];
+        return `<li>
+          <div class="name"><strong>${esc(r.label)}${r.portions !== 1 ? ` × ${num(r.portions)}` : ''}</strong>
+          <span class="tag" style="background:${L.color}">${esc(L.short)}</span></div>
+          <div class="cat">${esc(r.catLabel)}${r.reliability ? ` · <span class="rel">${esc(relLabel[r.reliability] || '')}</span>` : ''}</div>
+          <ul>${r.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
+        </li>`;
+      }).join('')}</ul>`);
+    }
+
+    if (unknown.length) {
+      const opts = Object.entries(CATEGORIES).map(([id, c]) => `<option value="${id}">${esc(c.label)}</option>`).join('');
+      parts.push(unknown.map((u, i) => `<div class="unknown">
+        <p><strong>Je ne connais pas « ${esc(u.label)} ».</strong> Dis-moi à quoi ça ressemble, je m'en souviendrai.</p>
+        <div class="row"><select id="unk-${i}" aria-label="Catégorie pour ${esc(u.label)}"><option value="">Choisir une catégorie</option>${opts}</select>
+        <button type="button" class="ghost" data-learn="${i}">Classer</button></div>
+      </div>`).join(''));
+    }
+
+    if (ev.items.length) {
+      parts.push(`<div class="actions">
+        <button type="button" class="primary" id="btn-log">Je l'ai mangé : ajouter au journal</button>
+        <p class="hint">Sans cet ajout, l'évaluation n'est pas enregistrée et ne compte pas pour la semaine.</p>
+      </div>`);
+    }
+    $('result').innerHTML = `<div class="verdict">${parts.join('')}</div>`;
+  }
+
+  $('result').addEventListener('click', e => {
+    const learn = e.target.dataset.learn;
+    if (learn !== undefined) {
+      const u = lastEval.unknown[Number(learn)];
+      const cat = $(`unk-${learn}`).value;
+      if (!cat) return;
+      store.addWord(u.key, cat);
+      evaluate();
+      return;
+    }
+    if (e.target.id === 'btn-log') {
+      const { all, at } = lastEval;
+      store.addEntry({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        ts: at,
+        mealType: $('meal-type').value,
+        text: draft.text,
+        // On garde le strict nécessaire pour recalculer la fréquence.
+        items: all.map(it => ({ label: it.label, cat: it.cat || null, portions: it.portions || 1, satRich: Boolean(it.satRich), source: it.source || 'texte' })),
+      });
+      draft = { text: '', scanned: [] };
+      store.saveDraft(draft);
+      $('meal-text').value = '';
+      renderScanned();
+      $('meal-when').value = localInput(new Date());
+      $('result').innerHTML = '<p class="msg">Ajouté au journal. Il compte désormais dans ta semaine.</p>';
+    }
+  });
+
+  $('meal-form').addEventListener('submit', e => { e.preventDefault(); evaluate(); });
+
+  /* ---------------- Scan ---------------- */
+  let stopScan = null;
+  const scanMsg = (t, err = false) => { $('scan-msg').textContent = t; $('scan-msg').classList.toggle('err', err); };
+
+  async function addProduct(code) {
+    scanMsg(`Recherche du produit ${code}…`);
+    try {
+      const { code: c, product } = await fetchProduct(code);
+      const item = productToItem(product, c);
+      draft.scanned.push(item);
+      store.saveDraft(draft);
+      renderScanned();
+      scanMsg(`Ajouté : ${item.label}. Appuie sur Évaluer.`);
+      $('barcode').value = '';
+    } catch (err) {
+      scanMsg(err.message, true);
+    }
+  }
+  $('btn-code').addEventListener('click', () => { if ($('barcode').value) addProduct($('barcode').value); });
+  $('barcode').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('btn-code').click(); } });
+
+  $('btn-scan').addEventListener('click', async () => {
+    if (!cameraAvailable() || !isSecureContext) {
+      scanMsg('Caméra indisponible ici (la page doit être en HTTPS et l\'accès caméra autorisé). Tape le code-barres à la place.', true);
+      return;
+    }
+    $('scanner').hidden = false;
+    stopScan = await startScan($('video'),
+      code => { $('scanner').hidden = true; addProduct(code); },
+      err => { $('scanner').hidden = true; scanMsg(`Caméra : ${err.message || 'accès refusé'}. Tape le code-barres à la place.`, true); });
+  });
+  $('btn-scan-close').addEventListener('click', () => { stopScan?.(); $('scanner').hidden = true; });
+
+  /* ---------------- 2. Semaine ---------------- */
+  function barHtml(r, kind) {
+    const ref = kind === 'goal' ? r.min : r.max;
+    const scaleMax = Math.max(ref || 1, r.count) * 1.15;
+    const pct = Math.min(100, (r.count / scaleMax) * 100);
+    const markPct = ref ? (ref / scaleMax) * 100 : null;
+    let color = '#1b7a43';
+    if (kind === 'limit') color = r.count > (r.max ?? Infinity) ? LEVELS.limiter.color : r.count === r.max ? LEVELS.occasionnel.color : '#4f9a3c';
+    if (kind === 'goal') color = r.count >= r.min ? '#1b7a43' : LEVELS.occasionnel.color;
+    const txt = kind === 'goal' ? `${num(r.count)} / ${num(r.min)} visées` : r.max !== null ? `${num(r.count)} / ${num(r.max)} max` : num(r.count);
+    return `<div class="bar"><span>${esc(r.label)}</span><span>${txt}</span>
+      <div class="track"><div class="fill" style="width:${pct}%;background:${color}"></div>${markPct !== null ? `<div class="mark" style="left:${markPct}%"></div>` : ''}</div></div>`;
+  }
+
+  function renderWeek() {
+    const entries = store.entries();
+    const s = weekSummary(entries, store.profile());
+    const satColor = s.sat > s.satBudget ? LEVELS.limiter.color : s.sat === s.satBudget ? LEVELS.occasionnel.color : '#1b7a43';
+    $('week-sat').innerHTML = `<div class="satbox"><div class="num" style="color:${satColor}">${num(s.sat)} / ${s.satBudget}</div>
+      <p>portions riches en graisses saturées (viande rouge, charcuterie, fromage, beurre, fritures, pâtisseries…). Budget indicatif réglable.</p></div>`;
+    $('week-limits').innerHTML = s.limits.filter(r => r.count > 0 || CATEGORIES[r.id].satRich).map(r => barHtml(r, 'limit')).join('') || '<p class="hint">Rien à signaler.</p>';
+    $('week-goals').innerHTML = s.goals.map(r => barHtml(r, 'goal')).join('');
+
+    // Journal groupé par jour
+    const byDay = new Map();
+    entries.forEach(e => {
+      const k = dayKey(new Date(e.ts));
+      if (!byDay.has(k)) byDay.set(k, []);
+      byDay.get(k).push(e);
+    });
+    const profile = store.profile();
+    $('journal').innerHTML = [...byDay.values()].slice(0, 14).map(list => `<div class="day"><h4>${esc(fmtDay(list[0].ts))}</h4>${
+      list.map(e => {
+        const ev = evaluateMeal(e.items, entries, profile, e.ts, e.id);
+        const L = LEVELS[ev.meal?.level || 'neutre'];
+        return `<div class="entry"><span class="dot" style="background:${L.color}" title="${esc(L.label)}"></span>
+          <div class="txt">${esc(e.items.map(i => i.label).join(', ') || e.text)}<small>${esc(e.mealType)} · ${fmtTime(e.ts)} · ${esc(L.label)}</small></div>
+          <button type="button" class="ghost small" data-del="${esc(e.id)}">Supprimer</button></div>`;
+      }).join('')}</div>`).join('') || '<p class="hint">Aucun repas noté pour l\'instant.</p>';
+  }
+
+  $('journal').addEventListener('click', e => {
+    const id = e.target.dataset.del;
+    if (!id) return;
+    if (e.target.dataset.armed) { store.removeEntry(id); renderWeek(); }
+    else { e.target.dataset.armed = '1'; e.target.textContent = 'Confirmer'; }
+  });
+
+  $('btn-export').addEventListener('click', async () => {
+    const json = store.exportAll();
+    let ok = false;
+    try { await navigator.clipboard.writeText(json); ok = true; } catch {}
+    try {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+      a.download = `cholesterol-${dayKey(new Date())}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch {}
+    $('io-msg').textContent = ok ? 'Données copiées (et téléchargées si ton navigateur le permet).' : 'Téléchargement lancé si ton navigateur le permet.';
+  });
+  $('file-import').addEventListener('change', async e => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try { store.importAll(await f.text()); $('io-msg').textContent = 'Import réussi.'; renderWeek(); }
+    catch (err) { $('io-msg').textContent = `Import impossible : ${err.message}`; }
+    e.target.value = '';
+  });
+
+  /* ---------------- 3. Habitudes ---------------- */
+  function bmiText(p) {
+    const w = Number(p.weightKg), h = Number(p.heightCm) / 100;
+    if (!w || !h) return 'Indique ton poids et ta taille dans Profil pour calculer ton IMC.';
+    const bmi = w / (h * h);
+    const cls = bmi < 18.5 ? 'insuffisance pondérale' : bmi < 25 ? 'poids normal' : bmi < 30 ? 'surpoids' : 'obésité';
+    return `Ton IMC : ${num(bmi)} (${cls}).`;
+  }
+
+  function renderHabits() {
+    const tips = suggestions(store.entries(), store.profile());
+    $('tips').innerHTML = tips.map(t => `<li class="${t.kind}">${esc(t.text)}</li>`).join('') || '<li class="go">Ta semaine est équilibrée au regard des seuils. Continue.</li>';
+
+    const log = store.habits();
+    const today = new Date();
+    const days = [...Array(7)].map((_, i) => { const d = new Date(today); d.setDate(d.getDate() - (6 - i)); return dayKey(d); });
+    const profile = store.profile();
+    $('habits').innerHTML = HABITS.map(h => {
+      const checked = (log[days[6]] || []).includes(h.id);
+      const detail = h.detail.replace('{IMC}', bmiText(profile));
+      return `<li><label><input type="checkbox" data-habit="${h.id}" ${checked ? 'checked' : ''}> ${esc(h.title)}</label>
+        <details><summary>Pourquoi ? <span class="rel">(${esc(relLabel[h.reliability])})</span></summary>${esc(detail)}</details>
+        <div class="dots" aria-label="7 derniers jours">${days.map(d => `<span class="${(log[d] || []).includes(h.id) ? 'on' : ''}" title="${d}"></span>`).join('')}</div></li>`;
+    }).join('');
+  }
+  $('habits').addEventListener('change', e => {
+    const id = e.target.dataset.habit;
+    if (!id) return;
+    store.toggleHabit(dayKey(new Date()), id);
+    renderHabits();
+  });
+
+  /* Nom du traitement dans les avertissements : profil, sinon config.js, sinon "traitement". */
+  function showTreatment() {
+    const t = store.profile().treatment || TREATMENT.name;
+    document.querySelectorAll('.tt-name').forEach(el => { el.textContent = t ? `traitement (${t})` : 'traitement'; });
+  }
+
+  /* ---------------- 4. Profil ---------------- */
+  const PF = { age: 'p-age', sex: 'p-sex', weightKg: 'p-weight', heightCm: 'p-height', treatment: 'p-treatment', cholType: 'p-choltype', ldl: 'p-ldl', ldlTarget: 'p-ldltarget', doctorNotes: 'p-notes' };
+
+  function renderProfile() {
+    const p = store.profile();
+    Object.entries(PF).forEach(([k, id]) => { $(id).value = p[k] ?? ''; });
+    $('p-tg').checked = Boolean(p.tgHigh);
+    $('p-bmi').textContent = bmiText(p);
+
+    const words = store.words();
+    $('words').innerHTML = words.map(w => `<li>${esc(w.kw)} → ${esc(CATEGORIES[w.cat]?.label || w.cat)}<button type="button" data-word="${esc(w.kw)}" aria-label="Oublier">✕</button></li>`).join('') || '<li>Aucun pour l\'instant.</li>';
+
+    $('rules').innerHTML = Object.entries(CATEGORIES).map(([id, c]) => {
+      const max = effectiveMax(id, p);
+      return `<tr><td>${esc(c.label)}</td><td>${esc(LEVELS[c.withinLimit].short)}</td><td>${max === null ? '' : esc(LEVELS[c.overLimit].short)}</td>
+        <td>${max === null ? 'aucun' : num(max)}</td><td>${c.minPerWeek ? num(c.minPerWeek) : ''}</td><td>${esc((c.reliability || '').toLowerCase())}</td></tr>`;
+    }).join('');
+    // Libellés des cellules pour l'affichage empilé sur téléphone
+    const heads = [...document.querySelectorAll('.rules thead th')].map(th => th.textContent);
+    document.querySelectorAll('#rules td').forEach(td => { td.dataset.l = heads[td.cellIndex]; });
+
+    $('rules-extra').textContent =
+      `Au-delà de ${FREQ.HEAVY_FACTOR} fois le seuil : « À limiter ». Budget global graisses saturées : ${FREQ.SAT_BUDGET_PER_WEEK} portions par ${WINDOW_DAYS} jours, au-delà un cran de moins. ` +
+      `Repas : moyenne des aliments, jamais plus de ${MEAL.MEAL_CAP_GAP} crans au-dessus du pire aliment. Triglycérides élevés : seuils sucres et alcool × ${num(PROFILE_RULES.TG_FACTOR)}.`;
+  }
+  $('words').addEventListener('click', e => {
+    const kw = e.target.dataset.word;
+    if (kw) { store.removeWord(kw); renderProfile(); }
+  });
+  $('profile-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const p = store.profile();
+    Object.entries(PF).forEach(([k, id]) => { p[k] = $(id).value.trim(); });
+    p.tgHigh = $('p-tg').checked;
+    store.saveProfile(p);
+    $('p-msg').textContent = 'Profil enregistré.';
+    showTreatment();
+    renderProfile();
+  });
+  $('btn-wipe').addEventListener('click', e => {
+    if (!e.target.dataset.armed) { e.target.dataset.armed = '1'; e.target.textContent = 'Appuie encore pour tout effacer'; return; }
+    store.wipe();
+    location.reload();
+  });
+
+  /* ---------------- Démarrage ---------------- */
+  showTreatment();
+  $('meal-text').value = draft.text || '';
+  $('meal-when').value = localInput(new Date());
+  $('meal-type').value = defaultMealType();
+  renderScanned();
+  if (!store.accepted()) $('welcome').hidden = false;
+  $('btn-accept').addEventListener('click', () => { store.accept(); $('welcome').hidden = true; });
+  route();
+
+  // Mode hors ligne (ignoré si le navigateur ou l'hébergement ne le permet pas)
+  if ('serviceWorker' in navigator && isSecureContext) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
