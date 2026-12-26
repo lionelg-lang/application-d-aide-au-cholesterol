@@ -1,6 +1,7 @@
 /* Tests du moteur de décision. Lancer : node tests/engine.test.js (Node 18+). */
 import assert from 'node:assert/strict';
-import { parseMeal, evaluateMeal, productToItem, weekSummary, suggestions } from '../js/engine.js';
+import { parseMeal, evaluateMeal, productToItem, weekSummary, suggestions, searchFoods, tokens } from '../js/engine.js';
+import { KEYWORDS, DISHES, CATEGORIES } from '../js/foods.js';
 
 const DAY = 86400000;
 const NOW = new Date(2026, 11, 19, 12, 0).getTime();
@@ -121,6 +122,49 @@ test('corrections : pâte à tartiner, huile, gratin', () => {
   assert.deepEqual(parseMeal('gratin de courgettes').items.map(i => i.cat), ['legumes']);
   assert.equal(parseMeal('gratin dauphinois').items[0].cat, 'beurre_creme');
   assert.equal(parseMeal('gratin').unknown.length, 1);
+});
+
+test('plats composés : plusieurs aliments, quantité appliquée à chacun', () => {
+  const cats = t => parseMeal(t).items.map(i => i.cat).sort();
+  assert.deepEqual(cats('croque-monsieur'), ['cereales_raffinees', 'charcuterie_maigre', 'fromage'].sort());
+  assert.deepEqual(cats('couscous royal'), ['cereales_raffinees', 'charcuterie', 'legumes', 'legumineuses', 'volaille'].sort());
+  assert.ok(parseMeal('2 croque-monsieur').items.every(i => i.portions === 2));
+  assert.equal(parseMeal('raclette').items.find(i => i.cat === 'fromage').portions, 2);
+  assert.deepEqual(cats('poisson pané'), ['friture', 'poisson_maigre']);
+});
+
+test('fautes de frappe : corrigées, sans fausse correction', () => {
+  const r = parseMeal('brocolli et tartiflete');
+  assert.ok(r.items.some(i => i.cat === 'legumes' && i.typo === 'brocolli'));
+  assert.ok(r.items.some(i => i.dish === 'tartiflette'));
+  assert.equal(parseMeal('verrine').items.length, 0, 'verrine ne doit pas devenir terrine');
+  assert.equal(parseMeal('son repas').items.length + parseMeal('son repas').unknown.length, 0);
+});
+
+test('mots non reconnus signalés même au milieu d\'aliments connus', () => {
+  const r = parseMeal('poulet grillé au zaatar');
+  assert.ok(r.items.some(i => i.cat === 'volaille'));
+  assert.equal(r.unknown[0].label, 'zaatar');
+  assert.equal(r.unknown[0].partial, true);
+  assert.equal(parseMeal('saumon grillé vapeur maison').unknown.length, 0, 'les mots de cuisson sont ignorés');
+});
+
+test('dictionnaire cohérent : aucun mot simple dans deux catégories', () => {
+  const seen = new Map();
+  for (const e of KEYWORDS) {
+    const k = tokens(e.kw).join(' ');
+    if (seen.has(k)) assert.equal(seen.get(k), e.cat, `"${e.kw}" est dans ${seen.get(k)} et ${e.cat}`);
+    seen.set(k, e.cat);
+  }
+  for (const [name, comps] of DISHES) {
+    for (const c of comps) assert.ok(CATEGORIES[Array.isArray(c) ? c[0] : c], `catégorie inconnue dans ${name}`);
+  }
+});
+
+test('recherche dans les aliments reconnus', () => {
+  assert.ok(searchFoods('tartif').some(r => r.kw === 'tartiflette' && r.kind === 'dish'));
+  assert.equal(searchFoods('houmou')[0].parts[0].cat, 'legumineuses');
+  assert.ok(searchFoods('brocolli').length > 0, 'faute tolérée');
 });
 
 console.log(`\n${n} tests réussis.`);

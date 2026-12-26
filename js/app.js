@@ -5,7 +5,7 @@ import { LEVELS, LEVEL_ORDER, WINDOW_DAYS, FREQ, MEAL, PROFILE_RULES, TREATMENT 
 import { CATEGORIES } from './foods.js';
 import { HABITS } from './habits.js';
 import { store } from './storage.js';
-import { parseMeal, productToItem, evaluateMeal, weekSummary, suggestions, effectiveMax } from './engine.js';
+import { parseMeal, productToItem, evaluateMeal, weekSummary, suggestions, effectiveMax, searchFoods } from './engine.js';
 import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
 
 {
@@ -67,6 +67,21 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
     renderResult();
   }
 
+  /* Liste des catégories, regroupées par niveau puis par ordre alphabétique. */
+  function categoryOptions() {
+    const groups = [
+      ['Favorables', ['excellent', 'bon']],
+      ['Neutres', ['neutre']],
+      ['À modérer', ['occasionnel', 'limiter']],
+    ];
+    return groups.map(([name, levels]) => {
+      const list = Object.entries(CATEGORIES)
+        .filter(([, c]) => levels.includes(c.withinLimit) && !c.treatmentAlert)
+        .sort((a, b) => a[1].label.localeCompare(b[1].label, 'fr'));
+      return `<optgroup label="${name}">${list.map(([id, c]) => `<option value="${id}">${esc(c.label)}</option>`).join('')}</optgroup>`;
+    }).join('') + `<optgroup label="Interaction avec un traitement">${Object.entries(CATEGORIES).filter(([, c]) => c.treatmentAlert).map(([id, c]) => `<option value="${id}">${esc(c.label)}</option>`).join('')}</optgroup>`;
+  }
+
   function scaleHtml(level) {
     const pos = LEVEL_ORDER.indexOf(level);
     return `<div class="scale" aria-hidden="true">${LEVEL_ORDER.map((_, i) => `<span class="${i <= pos ? 'on' : ''}"></span>`).join('')}</div>`;
@@ -92,18 +107,21 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
       parts.push(`<ul class="items">${ev.items.map(r => {
         const L = LEVELS[r.level];
         return `<li>
-          <div class="name"><strong>${esc(r.label)}${r.portions !== 1 ? ` × ${num(r.portions)}` : ''}</strong>
+          <div class="name"><strong>${esc(r.dish ? `${r.dish} : ${r.catLabel.toLowerCase()}` : r.label)}${r.portions !== 1 ? ` × ${num(r.portions)}` : ''}</strong>
           <span class="tag" style="background:${L.color}">${esc(L.short)}</span></div>
-          <div class="cat">${esc(r.catLabel)}${r.reliability ? ` · <span class="rel">${esc(relLabel[r.reliability] || '')}</span>` : ''}</div>
+          <div class="cat">${esc(r.dish ? 'Composition typique du plat' : r.catLabel)}${r.reliability ? ` · <span class="rel">${esc(relLabel[r.reliability] || '')}</span>` : ''}</div>
+          ${r.typo ? `<div class="cat">Compris comme « ${esc(r.label)} » (tu as écrit « ${esc(r.typo)} »).</div>` : ''}
           <ul>${r.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
         </li>`;
       }).join('')}</ul>`);
     }
 
     if (unknown.length) {
-      const opts = Object.entries(CATEGORIES).map(([id, c]) => `<option value="${id}">${esc(c.label)}</option>`).join('');
+      const opts = categoryOptions();
       parts.push(unknown.map((u, i) => `<div class="unknown">
-        <p><strong>Je ne connais pas « ${esc(u.label)} ».</strong> Dis-moi à quoi ça ressemble, je m'en souviendrai.</p>
+        <p>${u.partial
+          ? `<strong>Je n'ai pas pris en compte « ${esc(u.label)} ».</strong> Si c'est un aliment, classe-le : je m'en souviendrai.`
+          : `<strong>Je ne connais pas « ${esc(u.label)} ».</strong> Dis-moi à quoi ça ressemble, je m'en souviendrai.`}</p>
         <div class="row"><select id="unk-${i}" aria-label="Catégorie pour ${esc(u.label)}"><option value="">Choisir une catégorie</option>${opts}</select>
         <button type="button" class="ghost" data-learn="${i}">Classer</button></div>
       </div>`).join(''));
@@ -136,7 +154,7 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
         mealType: $('meal-type').value,
         text: draft.text,
         // On garde le strict nécessaire pour recalculer la fréquence.
-        items: all.map(it => ({ label: it.label, cat: it.cat || null, portions: it.portions || 1, satRich: Boolean(it.satRich), source: it.source || 'texte' })),
+        items: all.map(it => ({ label: it.dish || it.label, cat: it.cat || null, portions: it.portions || 1, satRich: Boolean(it.satRich), source: it.source || 'texte' })),
       });
       draft = { text: '', scanned: [] };
       store.saveDraft(draft);
@@ -218,7 +236,7 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
         const ev = evaluateMeal(e.items, entries, profile, e.ts, e.id);
         const L = LEVELS[ev.meal?.level || 'neutre'];
         return `<div class="entry"><span class="dot" style="background:${L.color}" title="${esc(L.label)}"></span>
-          <div class="txt">${esc(e.items.map(i => i.label).join(', ') || e.text)}<small>${esc(e.mealType)} · ${fmtTime(e.ts)} · ${esc(L.label)}</small></div>
+          <div class="txt">${esc([...new Set(e.items.map(i => i.label))].join(', ') || e.text)}<small>${esc(e.mealType)} · ${fmtTime(e.ts)} · ${esc(L.label)}</small></div>
           <button type="button" class="ghost small" data-del="${esc(e.id)}">Supprimer</button></div>`;
       }).join('')}</div>`).join('') || '<p class="hint">Aucun repas noté pour l\'instant.</p>';
   }
@@ -314,6 +332,15 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
       `Au-delà de ${FREQ.HEAVY_FACTOR} fois le seuil : « À limiter ». Budget global graisses saturées : ${FREQ.SAT_BUDGET_PER_WEEK} portions par ${WINDOW_DAYS} jours, au-delà un cran de moins. ` +
       `Repas : moyenne des aliments, jamais plus de ${MEAL.MEAL_CAP_GAP} crans au-dessus du pire aliment. Triglycérides élevés : seuils sucres et alcool × ${num(PROFILE_RULES.TG_FACTOR)}.`;
   }
+  /* Recherche « Aliments reconnus » */
+  $('food-search').addEventListener('input', e => {
+    const res = searchFoods(e.target.value, store.words());
+    const q = e.target.value.trim();
+    $('food-results').innerHTML = res.map(r => `<li><strong>${esc(r.kw)}</strong>${r.kind === 'dish' ? ' <span class="rel">(plat composé)</span>' : r.kind === 'custom' ? ' <span class="rel">(ton mot)</span>' : ''}<br>${r.parts.map(p =>
+      `<span class="tag" style="background:${LEVELS[p.level].color}">${esc(p.label)}${p.p !== 1 ? ` × ${num(p.p)}` : ''}</span>`).join(' ')}</li>`).join('')
+      || (q.length >= 2 ? `<li>Aucun aliment trouvé. Écris-le dans Évaluer : l'app te proposera de le classer.</li>` : '');
+  });
+
   $('words').addEventListener('click', e => {
     const kw = e.target.dataset.word;
     if (kw) { store.removeWord(kw); renderProfile(); }

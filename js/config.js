@@ -58,6 +58,8 @@ export const MEAL = {
 /* ---------- 4 bis. Lecture du texte libre ---------- */
 export const PARSE = {
   MAX_PORTIONS_PER_ITEM: 5,   // "12 biscuits" compte pour 5 portions au plus
+  FUZZY_MIN_LENGTH: 5,        // fautes de frappe tolérées à partir de 5 lettres (1 faute)
+  FUZZY_TWO_TYPOS_LENGTH: 9,  // 2 fautes tolérées à partir de 9 lettres
 };
 
 /* ---------- 5. Profil : effets des réglages ---------- */

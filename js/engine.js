@@ -11,7 +11,7 @@
    Tous les seuils viennent de config.js et foods.js.
    ===================================================================== */
 import { WINDOW_DAYS, LEVELS, LEVEL_ORDER, FREQ, MEAL, PARSE, PROFILE_RULES, SCAN } from './config.js';
-import { CATEGORIES, KEYWORDS, OFF_CATEGORY_MAP } from './foods.js';
+import { CATEGORIES, KEYWORDS, DISHES, OFF_CATEGORY_MAP } from './foods.js';
 
 const DAY_MS = 86400000;
 
@@ -43,7 +43,14 @@ export const normalizeKey = text => tokens(text).join(' ');
 /* Mots ignorés quand on cherche un aliment non reconnu. */
 const STOP = new Set(tokens(
   'de du des la le les l d un une au aux a à avec et en sur sans pour mon ma mes un peu beaucoup petit petite grand grande gros bol verre tasse tranche part portion assiette morceau poignée cuillère cuillere carré filet ' +
-  'g gr gramme kg cl ml litre l midi soir matin repas déjeuner dîner diner goûter collation hier ce cet cette maison fait sauce plat'
+  'g gr gramme kg cl ml litre l midi soir matin repas déjeuner dîner diner goûter collation hier ce cet cette maison fait sauce plat ' +
+  // Mots de cuisson et qualificatifs : sans effet sur le verdict.
+  'grillé grillée rôti rôtie vapeur four cuit cuite cru crue frais fraîche nature poêlé poêlée sauté sautée mijoté mijotée braisé braisée ' +
+  'bouilli bouillie bio léger légère tranché tranchée émincé émincée chaud chaude froid froide tiède entier entière moitié reste restes ' +
+  'gros grosse fin fine bon bonne petit-déjeuner brunch apéritif dessert entrée accompagnement garniture façon style recette menu ' +
+  'salé salée sucré sucrée mariné marinée vanille vanillé râpé râpée flambé flambée fumé fumée farci farcie gratiné gratinée caramélisé ' +
+  'bleu saignant point ton ta tes son sa ses notre votre leur ' +
+  'aux à la au aneth thym laurier romarin origan estragon mixte assorti assortie variés variées vert verte rouge blanc blanche noir noire'
 ));
 const UNITS = new Set(tokens('g gr gramme grammes kg cl ml l litre litres'));
 const NUM_WORDS = Object.fromEntries(
@@ -52,17 +59,77 @@ const NUM_WORDS = Object.fromEntries(
 );
 const LOOKBACK_SKIP = new Set(tokens('de d des du tranche part portion bol verre tasse morceau poignée cuillère carré assiette petit petite grand grande gros'));
 
-/* Prépare le dictionnaire (mots-clés + mots perso), du plus long au plus court. */
+/* Prépare le dictionnaire : mots perso, plats composés, mots simples.
+   Ordre de recherche : le plus de mots d'abord, puis le plus long ;
+   à égalité, mot perso > plat composé > mot simple. Un même nom ne
+   garde que l'entrée la plus prioritaire.                               */
+const PRIORITY = { custom: 3, dish: 2, simple: 1 };
+let baseCache = null;
+function baseEntries() {
+  if (baseCache) return baseCache;
+  const dishes = DISHES.map(([kw, comps]) => ({
+    kw, kind: 'dish',
+    comps: comps.map(c => (Array.isArray(c) ? { cat: c[0], p: c[1] } : { cat: c, p: 1 })).filter(c => CATEGORIES[c.cat]),
+  }));
+  const simple = KEYWORDS.filter(e => CATEGORIES[e.cat]).map(e => ({ kw: e.kw, kind: 'simple', comps: [{ cat: e.cat, p: 1 }] }));
+  baseCache = [...dishes, ...simple].map(e => ({ ...e, toks: tokens(e.kw) })).filter(e => e.toks.length);
+  return baseCache;
+}
 function buildDictionary(customWords = []) {
-  const all = [
-    ...customWords.map(w => ({ kw: w.kw, cat: w.cat, custom: true })),
-    ...KEYWORDS,
-  ].filter(e => CATEGORIES[e.cat]);
-  return all
+  const custom = customWords
+    .filter(w => CATEGORIES[w.cat])
     // Les mots perso sont stockés déjà normalisés : on ne les retraite pas.
-    .map(e => ({ ...e, toks: e.custom ? String(e.kw).split(' ').filter(Boolean) : tokens(e.kw) }))
-    .filter(e => e.toks.length)
-    .sort((a, b) => b.toks.length - a.toks.length || b.kw.length - a.kw.length || (b.custom ? 1 : 0) - (a.custom ? 1 : 0));
+    .map(w => ({ kw: w.kw, kind: 'custom', comps: [{ cat: w.cat, p: 1 }], toks: String(w.kw).split(' ').filter(Boolean) }))
+    .filter(e => e.toks.length);
+  const byKey = new Map();
+  for (const e of [...custom, ...baseEntries()]) {
+    const key = e.toks.join(' ');
+    const prev = byKey.get(key);
+    if (!prev || PRIORITY[e.kind] > PRIORITY[prev.kind]) byKey.set(key, e);
+  }
+  return [...byKey.values()].sort((a, b) =>
+    b.toks.length - a.toks.length || b.kw.length - a.kw.length || PRIORITY[b.kind] - PRIORITY[a.kind]);
+}
+
+/* Distance d'édition (fautes de frappe) entre deux mots courts. */
+function editDistance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      rowMin = Math.min(rowMin, cur[j]);
+    }
+    if (rowMin > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+/* Tolérance : 1 faute dès 5 lettres, 2 fautes dès 9 lettres (PARSE dans config.js),
+   jamais sur la première lettre. */
+function fuzzyFind(tok, dict) {
+  if (tok.length < PARSE.FUZZY_MIN_LENGTH) return null;
+  const max = tok.length >= PARSE.FUZZY_TWO_TYPOS_LENGTH ? 2 : 1;
+  let best = null, bestD = max + 1, tie = false;
+  for (const e of dict) {
+    // Un seul mot, longueur proche, même première lettre (les fautes portent
+    // rarement sur l'initiale : "verrine" ne devient pas "terrine").
+    if (e.toks.length !== 1 || e.toks[0][0] !== tok[0] || Math.abs(e.toks[0].length - tok.length) > max) continue;
+    const d = editDistance(tok, e.toks[0], max);
+    if (d < bestD) { best = e; bestD = d; tie = false; }
+    else if (d === bestD && best && best.comps[0].cat !== e.comps[0].cat) tie = true;
+  }
+  return best && !tie ? best : null;   // deux candidats différents : on ne devine pas
+}
+
+/* Transforme une entrée du dictionnaire en aliments évaluables. */
+function entryItems(entry, portions, extra = {}) {
+  return entry.comps.map(c => ({
+    label: entry.kw, cat: c.cat, portions: clampPortions(portions * c.p), source: 'texte',
+    ...(entry.kind === 'dish' ? { dish: entry.kw } : {}), ...extra,
+  }));
 }
 
 /* ---------------------------------------------------------------------
@@ -93,18 +160,44 @@ export function parseMeal(text, customWords = []) {
         }
         if (!ok) continue;
         for (let j = 0; j < n; j++) used[i + j] = true;
-        items.push({ label: entry.kw, cat: entry.cat, portions: portionsBefore(toks, i, used), source: 'texte' });
+        items.push(...entryItems(entry, portionsBefore(toks, i, used)));
         found++;
       }
     }
 
-    if (!found) {
-      const rest = toks.filter((t, i) => !used[i] && !STOP.has(t) && !/^\d+([.,]\d+)?$/.test(t) && !NUM_WORDS[t]);
-      // key : mots significatifs déjà normalisés (servent de mot-clé perso).
-      if (rest.length) unknown.push({ label: seg, key: rest.join(' ') });
-    }
+    // Mots restants : faute de frappe probable ? sinon, aliment inconnu.
+    const significant = i => !used[i] && !STOP.has(toks[i]) && !/^\d+([.,]\d+)?$/.test(toks[i]) && !NUM_WORDS[toks[i]];
+    toks.forEach((t, i) => {
+      if (!significant(i)) return;
+      const guess = fuzzyFind(t, dict);
+      if (!guess) return;
+      used[i] = true;
+      items.push(...entryItems(guess, portionsBefore(toks, i, used), { typo: t }));
+      found++;
+    });
+    const rest = toks.filter((t, i) => significant(i));
+    // key : mots significatifs déjà normalisés (servent de mot-clé perso).
+    // partial : le segment contenait aussi des aliments reconnus.
+    if (rest.length) unknown.push({ label: found ? rest.join(' ') : seg, key: rest.join(' '), partial: found > 0 });
   }
   return { items: mergeSame(items), unknown };
+}
+
+/* Recherche dans les aliments reconnus (onglet Profil). */
+export function searchFoods(query, customWords = [], limit = 30) {
+  const q = tokens(query).join(' ');
+  if (q.length < 2) return [];
+  const dict = buildDictionary(customWords);
+  const hits = dict.filter(e => e.toks.join(' ').includes(q));
+  hits.sort((a, b) => (b.toks.join(' ').startsWith(q) ? 1 : 0) - (a.toks.join(' ').startsWith(q) ? 1 : 0) || a.kw.localeCompare(b.kw, 'fr'));
+  if (!hits.length && !q.includes(' ')) {
+    const guess = fuzzyFind(q, dict);
+    if (guess) hits.push(guess);
+  }
+  return hits.slice(0, limit).map(e => ({
+    kw: e.kw, kind: e.kind,
+    parts: e.comps.map(c => ({ cat: c.cat, label: CATEGORIES[c.cat].label, level: CATEGORIES[c.cat].withinLimit, p: c.p })),
+  }));
 }
 
 /* Cherche une quantité juste avant l'aliment : "2 tranches de jambon". */
