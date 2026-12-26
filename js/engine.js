@@ -10,7 +10,7 @@
    5. suggestions(journal, profil, date)   habitudes personnalisées
    Tous les seuils viennent de config.js et foods.js.
    ===================================================================== */
-import { WINDOW_DAYS, LEVELS, LEVEL_ORDER, FREQ, MEAL, PARSE, PROFILE_RULES, SCAN, SOLUBLE_FIBER } from './config.js';
+import { WINDOW_DAYS, LEVELS, LEVEL_ORDER, FREQ, MEAL, PARSE, PROFILE_RULES, SCAN, SOLUBLE_FIBER, ALCOHOL } from './config.js';
 import { CATEGORIES, KEYWORDS, DISHES, MODIFIERS, OFF_CATEGORY_MAP } from './foods.js';
 
 const DAY_MS = 86400000;
@@ -155,7 +155,11 @@ function entryItems(entry, q, extra = {}) {
   // chaque composant (perDish), pour pouvoir régler le plat d'un seul geste.
   const dishQty = clampPortions((q.grams ? q.grams / ref.plat : (q.n ?? 1)) * q.mult);
   return entry.comps.map(c => ({
-    label: entry.kw, cat: c.cat, portions: clampPortions(base(c.cat) * c.p * q.mult), source: 'texte',
+    label: entry.kw, cat: c.cat,
+    portions: c.cat === 'alcool' && q.cl
+      ? clampPortions((q.cl / alcoholRefCl(entry.kw)) * q.mult, ALCOHOL.MAX_PORTIONS)
+      : clampPortions(base(c.cat) * c.p * q.mult, c.cat === 'alcool' ? ALCOHOL.MAX_PORTIONS : undefined),
+    source: 'texte',
     ...(entry.kind === 'dish' ? { dish: entry.kw, perDish: c.p, dishQty } : {}), ...extra,
   }));
 }
@@ -163,10 +167,11 @@ function entryItems(entry, q, extra = {}) {
 /* Change le nombre de portions : d'un aliment (index) ou d'un plat entier
    (tous ses composants, proportionnellement). Renvoie la nouvelle liste. */
 export function setPortions(items, target, value) {
-  const v = clampPortions(value);
   return items.map((it, i) => {
     if (target.dish ? it.dish === target.dish : i === target.index) {
-      if (target.dish) return { ...it, dishQty: v, portions: clampPortions(v * (it.perDish ?? 1)) };
+      const max = it.cat === 'alcool' ? ALCOHOL.MAX_PORTIONS : undefined;
+      const v = clampPortions(value, max);
+      if (target.dish) return { ...it, dishQty: v, portions: clampPortions(v * (it.perDish ?? 1), max) };
       return { ...it, portions: v };
     }
     return it;
@@ -296,9 +301,12 @@ function dropFormWords(items, start) {
    "2 tranches de jambon" (nombre), "300 g de steak" (poids converti en
    portions), "double cheeseburger", "un peu de fromage" (taille).        */
 const GRAM_UNITS = { g: 1, gr: 1, gramme: 1, kg: 1000 };
+const VOLUME_CL = { cl: 1, centilitre: 1, ml: 0.1, l: 100, litre: 100 };
+const CONTAINERS = Object.fromEntries(Object.entries(ALCOHOL.CONTAINERS_CL).map(([w, v]) => [tokens(w)[0], v]));
 const SIZE = Object.fromEntries(Object.entries(PARSE.SIZE_WORDS).map(([w, v]) => [tokens(w)[0], v]));
 function quantityBefore(toks, start, used) {
-  const q = { n: null, grams: null, mult: 1 };
+  const q = { n: null, grams: null, cl: null, mult: 1 };
+  let container = null;                               // "une bouteille de vin"
   for (let k = start - 1, steps = 0; k >= 0 && steps < 5; k--, steps++) {
     const t = toks[k];
     if (used[k]) break;                               // appartient à l'aliment précédent
@@ -306,19 +314,33 @@ function quantityBefore(toks, start, used) {
       const v = parseFloat(t.replace(',', '.'));
       const unit = toks[k + 1];
       if (GRAM_UNITS[unit]) q.grams = v * GRAM_UNITS[unit];
-      else if (!UNITS.has(unit)) q.n = v;              // cl, ml : une portion
+      else if (VOLUME_CL[unit]) q.cl = v * VOLUME_CL[unit];   // converti en verres pour l'alcool
+      else if (container) q.cl = v * container;
+      else if (!UNITS.has(unit)) q.n = v;
       break;
     }
     if (UNITS.has(t)) continue;
-    if (NUM_WORDS[t]) { q.n = NUM_WORDS[t]; break; }
+    if (CONTAINERS[t]) { container = CONTAINERS[t]; continue; }
+    if (NUM_WORDS[t]) { if (container) q.cl = NUM_WORDS[t] * container; else q.n = NUM_WORDS[t]; break; }
     if (SIZE[t] && toks[k + 1] !== FLOCON) { q.mult *= SIZE[t]; continue; }
     if (!LOOKBACK_SKIP.has(t)) break;
   }
+  if (container && q.cl === null && q.n === null) q.cl = container;
   return q;
+}
+
+/* Verres standard pour un volume d'alcool : bière, vin ou spiritueux. */
+const BEER_TOKS = new Set(ALCOHOL.BEERS.map(w => tokens(w).join(' ')));
+const SPIRIT_TOKS = new Set(ALCOHOL.SPIRITS.map(w => tokens(w).join(' ')));
+function alcoholRefCl(kw) {
+  const t = tokens(kw);
+  if (t.some(x => BEER_TOKS.has(x))) return ALCOHOL.REF_CL.biere;
+  if (t.some(x => SPIRIT_TOKS.has(x)) || SPIRIT_TOKS.has(t.join(' '))) return ALCOHOL.REF_CL.spiritueux;
+  return ALCOHOL.REF_CL.vin;
 }
 const FLOCON = tokens('flocon')[0];
 /* Bornes : 0,5 à MAX_PORTIONS_PER_ITEM, arrondi à la demi-portion. */
-const clampPortions = n => Math.max(0.5, Math.min(PARSE.MAX_PORTIONS_PER_ITEM, Math.round((Number.isFinite(n) ? n : 1) * 2) / 2));
+const clampPortions = (n, max = PARSE.MAX_PORTIONS_PER_ITEM) => Math.max(0.5, Math.min(max, Math.round((Number.isFinite(n) ? n : 1) * 2) / 2));
 
 /* Fusionne deux mentions identiques ("pain... pain"). */
 function mergeSame(items) {
@@ -326,7 +348,7 @@ function mergeSame(items) {
   for (const it of items) {
     const same = out.find(o => o.cat === it.cat && o.label === it.label);
     if (same) {
-      same.portions = clampPortions(same.portions + it.portions);
+      same.portions = clampPortions(same.portions + it.portions, same.cat === 'alcool' ? ALCOHOL.MAX_PORTIONS : undefined);
       if (same.dish) same.dishQty = clampPortions((same.dishQty ?? 1) + (it.dishQty ?? 1));
     }
     else out.push({ ...it });
@@ -591,6 +613,25 @@ export function weekSummary(entries, profile = {}, at = Date.now()) {
   const fiber = { label: SOLUBLE_FIBER.label, count: fiberCount(counts), min: SOLUBLE_FIBER.minPerWeek };
   return { limits, goals, other, sat, satBudget: FREQ.SAT_BUDGET_PER_WEEK, fiber };
 }
+/* Alcool jour par jour sur [from, to[ : verres standard par jour (date
+   locale), jours avec alcool, jours sans, jours au-delà de DAILY_MAX. */
+export function alcoholDays(entries, from, to) {
+  const perDay = {};
+  for (const e of entries || []) {
+    if (e.ts < from || e.ts >= to) continue;
+    const n = (e.items || []).filter(it => it.cat === 'alcool').reduce((s, it) => s + (Number(it.portions) || 1), 0);
+    if (!n) continue;
+    const d = new Date(e.ts);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    perDay[key] = (perDay[key] || 0) + n;
+  }
+  const nbDays = Math.round((to - from) / 86400000);
+  const total = Object.values(perDay).reduce((s, n) => s + n, 0);
+  const drinkDays = Object.keys(perDay).length;
+  const heavy = Object.entries(perDay).filter(([, n]) => n > ALCOHOL.DAILY_MAX).map(([day, n]) => ({ day, n })).sort((a, b) => a.day.localeCompare(b.day));
+  return { total, perDay, drinkDays, freeDays: Math.max(0, nbDays - drinkDays), heavy };
+}
+
 /* Portions de fibres solubles : somme des catégories de SOLUBLE_FIBER. */
 export const fiberCount = counts => SOLUBLE_FIBER.cats.reduce((n, c) => n + (counts[c] || 0), 0);
 
@@ -640,6 +681,11 @@ export function suggestions(entries, profile = {}, at = Date.now()) {
     else if (r.max > 0 && r.count === r.max) out.push({ kind: 'warn', text: `${c.label} : seuil atteint (${fmt(r.count)} sur ${fmt(r.max)}). Fais une pause jusqu'à la fin de la période.` });
   }
   if (s.sat > s.satBudget) out.push({ kind: 'stop', text: `Graisses saturées : ${fmt(s.sat)} portions riches sur ${s.satBudget} cette semaine. Prochains repas : poisson, légumineuses, huile de colza ou d'olive.` });
+  if (hasData) {
+    const alc = alcoholDays(entries, at - WINDOW_DAYS * DAY_MS, at + 1);
+    if (alc.heavy.length) out.push({ kind: 'stop', text: `Alcool : plus de ${ALCOHOL.DAILY_MAX} verres en une journée ${alc.heavy.length} fois cette semaine. C'est ce qui pèse le plus sur les triglycérides.` });
+    else if (alc.drinkDays && alc.freeDays < ALCOHOL.FREE_DAYS_MIN) out.push({ kind: 'warn', text: `Alcool : ${alc.freeDays} jour${alc.freeDays > 1 ? 's' : ''} sans alcool sur 7. Vise au moins ${ALCOHOL.FREE_DAYS_MIN} jours sans.` });
+  }
   if (hasData && s.fiber.count < s.fiber.min) {
     out.push({ kind: 'go', text: `Fibres solubles : ${fmt(s.fiber.count)} portions sur ${fmt(s.fiber.min)} visées. Idée : flocons d'avoine le matin, un plat de légumineuses, ou de l'orge à la place du riz.` });
   }

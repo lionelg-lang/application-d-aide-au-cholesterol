@@ -4,6 +4,7 @@ import { parseMeal, evaluateMeal, productToItem, weekSummary, suggestions, searc
 import { KEYWORDS, DISHES, CATEGORIES } from '../js/foods.js';
 import { swapHints, fiberCount, setPortions } from '../js/engine.js';
 import { doctorReport, ldlTrend, luDate, weeklyStats } from '../js/report.js';
+import { weekBounds, synthesisDue, weeklySynthesis } from '../js/synthesis.js';
 
 const DAY = 86400000;
 const NOW = new Date(2026, 11, 19, 12, 0).getTime();
@@ -260,7 +261,8 @@ test('M1 quantités : grammes, double, gros, un peu', () => {
   assert.deepEqual(p('un peu de fromage'), [0.5]);
   assert.deepEqual(p('petits flocons d\'avoine'), [1], 'petits flocons : une forme, pas une taille');
   assert.deepEqual(p('petit pain'), [1], 'mot-clé composé');
-  assert.deepEqual(p('25 cl de vin'), [1], 'volumes : une portion');
+  assert.deepEqual(p('25 cl de vin'), [2.5], 'alcool : 25 cl de vin = 2,5 verres standard');
+  assert.deepEqual(p('33 cl de coca'), [1], 'autres volumes : une portion');
 });
 
 test('M4 pas de fausse correction sur les mots dérivés', () => {
@@ -338,6 +340,49 @@ test('portions réglables : un aliment, ou un plat entier proportionnellement', 
   const twice = evaluateMeal(setPortions(parseMeal('fromage').items, { index: 0 }, 2), hist, {}, NOW).items[0].level;
   assert.equal(once, 'occasionnel');
   assert.equal(twice, 'limiter', '2 + 2 portions dépassent le seuil de 3');
+});
+
+test('alcool : volumes convertis en verres standard', () => {
+  const p = t => parseMeal(t).items.map(i => i.portions);
+  assert.deepEqual(p('une bouteille de vin'), [7.5]);
+  assert.deepEqual(p('50 cl de bière'), [2]);
+  assert.deepEqual(p('une pinte de bière'), [2]);
+  assert.deepEqual(p('4 cl de whisky'), [1.5]);
+  assert.deepEqual(p('2 bouteilles de vin'), [10], 'plafond alcool : 10');
+  assert.deepEqual(p('un demi steak'), [0.5], '« demi » reste une quantité');
+});
+
+test('synthèse : bornes de la semaine et affichage du dimanche', () => {
+  const sun = new Date(2026, 11, 27, 8, 0).getTime();   // dimanche 27.12.2026, 8 h
+  const wed = new Date(2026, 11, 23, 20, 0).getTime();  // mercredi
+  const b = weekBounds(sun);
+  assert.equal(new Date(b.to).getDay(), 0);
+  assert.equal(new Date(b.to).getDate(), 27);
+  assert.equal(new Date(b.from).getDate(), 20);
+  assert.equal(new Date(weekBounds(wed).to).getDate(), 20, 'en semaine : la dernière semaine complète');
+  assert.equal(synthesisDue(sun), true);
+  assert.equal(synthesisDue(new Date(2026, 11, 27, 5, 0).getTime()), false, 'pas avant 6 h');
+  assert.equal(synthesisDue(wed), false);
+});
+
+test('synthèse : alcool, jours chargés, objectifs, triglycérides', () => {
+  const sun = new Date(2026, 11, 27, 8, 0).getTime(), D = 86400000;
+  const at = d => new Date(2026, 11, d, 20, 0).getTime();
+  const e = (d, items) => ({ id: `s${d}${Math.random()}`, ts: at(d), items });
+  const wine = n => ({ cat: 'alcool', label: 'vin', portions: n });
+  const hist = [e(21, [wine(1), steak]), e(24, [wine(3)]), e(25, [wine(1)]), e(26, [wine(2), { cat: 'patisserie', portions: 1 }]), e(14, [wine(1)])];
+  const syn = weeklySynthesis(hist, { tgHigh: true }, sun);
+  const alc = syn.sections.find(s => s.title === 'Alcool');
+  assert.equal(syn.cur.alcohol.total, 7);
+  assert.equal(syn.cur.alcohol.freeDays, 3);
+  assert.equal(syn.cur.alcohol.heavy.length, 1, 'le 24 : 3 verres');
+  assert.equal(alc.tone, 'stop');
+  assert.ok(alc.lines[0].includes('réduit car triglycérides élevés'));
+  assert.ok(syn.sections.some(s => s.title === 'Sucres ajoutés'));
+  assert.ok(syn.sections.find(s => s.title === 'Pour la semaine qui vient').lines[0].startsWith('Pas plus de 2 verres'));
+  assert.ok(syn.text.includes('SYNTHÈSE DE TA SEMAINE'));
+  assert.ok(syn.intro.startsWith('4 repas notés'), '« repas » invariable');
+  assert.equal(weeklySynthesis([], {}, sun).headline, 'Aucun repas noté cette semaine');
 });
 
 console.log(`\n${n} tests réussis.`);

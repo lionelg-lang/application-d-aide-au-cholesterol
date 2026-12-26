@@ -66,8 +66,8 @@ export const HABITS = [
   },
   {
     id: 'alcool',
-    title: 'Réduire l\'alcool',
-    detail: 'L\'alcool élève les triglycérides et n\'a pas de bénéfice démontré sur le cholestérol.',
+    title: 'Des jours sans alcool, jamais plus de 2 verres par jour',
+    detail: 'L\'alcool élève les triglycérides. Repère de santé publique en France (2017, à vérifier) : au plus 10 verres standard par semaine et 2 par jour, avec des jours sans alcool. Avec des triglycérides élevés, ton médecin peut conseiller moins, voire rien. Un verre standard = 10 cl de vin, 25 cl de bière ou 3 cl de spiritueux.',
     reliability: 'ADMIS',
   },
   {

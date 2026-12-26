@@ -1,11 +1,11 @@
 /* Service worker : garde l'application disponible hors ligne.
    Le scan (Open Food Facts, ZXing) reste en ligne uniquement.
    Change VERSION à chaque mise à jour des fichiers pour forcer le rafraîchissement. */
-const VERSION = 'chol-v10';
+const VERSION = 'chol-v11';
 const FILES = [
   './', './index.html', './css/style.css', './manifest.webmanifest', './icon.svg',
   './js/app.js', './js/config.js', './js/foods.js', './js/engine.js',
-  './js/habits.js', './js/storage.js', './js/scanner.js', './js/report.js',
+  './js/habits.js', './js/storage.js', './js/scanner.js', './js/report.js', './js/synthesis.js',
   './vendor/fonts/lexend-latin.woff2', './vendor/zxing/zxing.min.js',
 ];
 

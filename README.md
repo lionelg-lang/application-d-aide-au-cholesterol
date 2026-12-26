@@ -16,6 +16,7 @@ Application web mobile (PWA) qui évalue tes repas selon leur effet sur le chole
 | `js/habits.js` | Habitudes proposées |
 | `js/storage.js` | Sauvegarde locale (journal, favoris, bilans) |
 | `js/report.js` | Rapport pour le médecin (texte à copier ou imprimer) |
+| `js/synthesis.js` | Synthèse de la semaine écoulée (affichée le dimanche matin) |
 | `js/scanner.js` | Caméra + Open Food Facts |
 | `js/app.js` | Interface |
 | `sw.js`, `manifest.webmanifest`, `icon.svg` | Installation sur l'écran d'accueil, hors ligne |

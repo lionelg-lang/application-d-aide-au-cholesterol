@@ -91,6 +91,18 @@ button,.filebtn{font:inherit;font-size:16px;min-height:44px;border-radius:12px;p
 .unknown select{flex:1 1 160px}
 .actions{padding:14px 18px;border-top:1px solid var(--line);display:grid;gap:8px}
 
+/* Synthèse hebdomadaire */
+.synth{border:1px solid var(--line);border-radius:18px;overflow:hidden;margin:12px 0}
+.synth .head{background:var(--brand);color:var(--brand-ink);padding:16px 18px}
+.synth .head h3{margin:0 0 4px;font-size:clamp(22px,6vw,30px)}
+.synth .head p{margin:4px 0 0;font-size:14px;opacity:.92}
+.synth section{padding:12px 18px;border-top:1px solid var(--line);border-left:5px solid var(--mute)}
+.synth section.go{border-left-color:#1b7a43}.synth section.warn{border-left-color:#a35f00}.synth section.stop{border-left-color:var(--bad)}.synth section.info{border-left-color:var(--accent)}
+.synth h4{margin:0 0 4px;font-size:16px}
+.synth ul{margin:0;padding-left:18px;font-size:15px}
+.synth .actions{padding:12px 18px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px}
+.satbox + .satbox{margin-top:10px}
+
 /* Sélecteur de portions */
 .stepper{display:flex;align-items:center;gap:8px;margin:8px 0 2px;font-size:14px;color:var(--mute)}
 .stepper button{min-width:44px;min-height:40px;padding:0;font-size:20px;font-weight:700;background:transparent;color:var(--accent);border:1.5px solid var(--accent)}

@@ -28,6 +28,7 @@
   <!-- ============ 1. ÉVALUER ============ -->
   <section id="v-evaluer" class="view">
     <div id="reminders"></div>
+    <div id="synthesis-card"></div>
     <form id="meal-form" autocomplete="off">
       <div id="favs-wrap" hidden>
         <p class="hint">Mes favoris : un appui enregistre le repas (annulable).</p>
@@ -67,7 +68,13 @@
 
   <!-- ============ 2. SEMAINE ============ -->
   <section id="v-semaine" class="view" hidden>
+    <h2>Synthèse de la semaine écoulée</h2>
+    <p class="hint">Elle s'affiche d'elle-même le dimanche matin dans l'onglet Évaluer.</p>
+    <button type="button" id="btn-synth" class="ghost">Afficher la synthèse</button>
+    <div id="synthesis-full"></div>
+
     <h2>Tes 7 derniers jours</h2>
+    <div id="week-alcohol"></div>
     <div id="week-sat"></div>
     <h3>À surveiller (seuils)</h3>
     <div id="week-limits" class="bars"></div>

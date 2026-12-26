@@ -1,12 +1,13 @@
 /* =====================================================================
    app.js : interface. Toute la logique de verdict est dans engine.js.
    ===================================================================== */
-import { LEVELS, LEVEL_ORDER, WINDOW_DAYS, FREQ, MEAL, PROFILE_RULES, TREATMENT } from './config.js';
+import { LEVELS, LEVEL_ORDER, WINDOW_DAYS, FREQ, MEAL, PROFILE_RULES, TREATMENT, ALCOHOL } from './config.js';
 import { CATEGORIES } from './foods.js';
 import { HABITS } from './habits.js';
 import { store } from './storage.js';
-import { parseMeal, productToItem, evaluateMeal, weekSummary, suggestions, effectiveMax, searchFoods, swapHints, setPortions } from './engine.js';
+import { parseMeal, productToItem, evaluateMeal, weekSummary, suggestions, effectiveMax, searchFoods, swapHints, setPortions, alcoholDays } from './engine.js';
 import { doctorReport, sortedBilans, ldlTrend, luDate, lab } from './report.js';
+import { weeklySynthesis, synthesisDue, weekBounds } from './synthesis.js';
 import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
 
 {
@@ -29,7 +30,7 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
     const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'evaluer';
     VIEWS.forEach(id => { $(`v-${id}`).hidden = id !== v; });
     document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
-    if (v === 'evaluer') renderReminders();
+    if (v === 'evaluer') { renderReminders(); renderSynthesisCard(); }
     if (v === 'semaine') renderWeek();
     if (v === 'habitudes') renderHabits();
     if (v === 'profil') renderProfile();
@@ -311,6 +312,35 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
   // Dates futures : refusées par evaluate() (pas d'attribut max, qui se
   // périmerait si l'app reste ouverte des heures et bloquerait l'envoi).
 
+  /* Synthèse hebdomadaire : carte HTML commune (onglet Évaluer le dimanche,
+     onglet Semaine à tout moment). */
+  function synthesisHtml(syn, withDismiss) {
+    return `<article class="synth">
+      <div class="head"><h3>${esc(syn.headline)}</h3><p>Ta semaine ${esc(syn.period)}</p><p>${esc(syn.intro)}</p></div>
+      ${syn.sections.map(s => `<section class="${s.tone}"><h4>${esc(s.title)}</h4><ul>${s.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></section>`).join('')}
+      <div class="actions">
+        <button type="button" class="ghost" data-synth-copy>Copier</button>
+        ${withDismiss ? '<button type="button" class="ghost" data-synth-seen>J\'ai lu</button>' : ''}
+      </div>
+      <p class="hint" style="padding:0 18px 12px">Aide à la décision : ne remplace pas l'avis de ton médecin.</p>
+    </article>`;
+  }
+  function renderSynthesisCard() {
+    const { key } = weekBounds();
+    if (!synthesisDue() || store.synthSeen() === key || !store.entries().length) { $('synthesis-card').innerHTML = ''; return; }
+    $('synthesis-card').innerHTML = synthesisHtml(weeklySynthesis(store.entries(), store.profile()), true);
+  }
+  document.addEventListener('click', async e => {
+    if (e.target.matches('[data-synth-copy]')) {
+      try { await navigator.clipboard.writeText(weeklySynthesis(store.entries(), store.profile()).text); e.target.textContent = 'Copié'; }
+      catch { e.target.textContent = 'Copie impossible'; }
+    }
+    if (e.target.matches('[data-synth-seen]')) { store.markSynthSeen(weekBounds().key); renderSynthesisCard(); }
+  });
+  $('btn-synth').addEventListener('click', () => {
+    $('synthesis-full').innerHTML = synthesisHtml(weeklySynthesis(store.entries(), store.profile()), false);
+  });
+
   /* Rappels : repas non notés, sauvegarde ancienne. */
   function renderReminders() {
     const entries = store.entries();
@@ -378,6 +408,11 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
     const entries = store.entries();
     const s = weekSummary(entries, store.profile());
     const satColor = s.sat > s.satBudget ? LEVELS.limiter.color : s.sat === s.satBudget ? LEVELS.occasionnel.color : '#1b7a43';
+    const alc = alcoholDays(entries, Date.now() - WINDOW_DAYS * 86400000, Date.now() + 1);
+    const maxAlc = effectiveMax('alcool', store.profile());
+    const alcColor = alc.heavy.length || alc.total > maxAlc ? LEVELS.limiter.color : alc.freeDays < ALCOHOL.FREE_DAYS_MIN ? LEVELS.occasionnel.color : '#1b7a43';
+    $('week-alcohol').innerHTML = `<div class="satbox"><div class="num" style="color:${alcColor}">${num(alc.total)} / ${maxAlc}</div>
+      <p>verres standard d'alcool sur 7 jours (seuil indicatif${store.profile().tgHigh ? ', réduit car triglycérides élevés' : ''}). ${alc.freeDays} jour${alc.freeDays > 1 ? 's' : ''} sans alcool, objectif au moins ${ALCOHOL.FREE_DAYS_MIN}.${alc.heavy.length ? ` Plus de ${ALCOHOL.DAILY_MAX} verres en une journée : ${alc.heavy.length} fois.` : ''}</p></div>`;
     $('week-sat').innerHTML = `<div class="satbox"><div class="num" style="color:${satColor}">${num(s.sat)} / ${s.satBudget}</div>
       <p>portions riches en graisses saturées (viande rouge, charcuterie, fromage, beurre, fritures, pâtisseries…). Budget indicatif réglable.</p></div>`;
     $('week-limits').innerHTML = s.limits.filter(r => r.count > 0 || CATEGORIES[r.id].satRich).map(r => barHtml(r, 'limit')).join('') || '<p class="hint">Rien à signaler.</p>';
@@ -586,6 +621,14 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
     const kw = e.target.dataset.word;
     if (kw) { store.removeWord(kw); renderProfile(); }
   });
+  // Triglycérides élevés choisis comme anomalie : la case correspondante est cochée.
+  $('p-choltype').addEventListener('change', e => {
+    if (e.target.value === 'Triglycérides élevés' && !$('p-tg').checked) {
+      $('p-tg').checked = true;
+      $('p-msg').textContent = 'Case « triglycérides élevés » cochée : seuils sucres et alcool réduits. Pense à enregistrer.';
+    }
+  });
+
   $('profile-form').addEventListener('submit', e => {
     e.preventDefault();
     const p = store.profile();

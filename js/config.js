@@ -89,6 +89,33 @@ export const SOLUBLE_FIBER = {
   minPerWeek: 10,
 };
 
+/* ---------- 4 quinquies. Alcool (verres standard) ----------
+   Un verre standard contient environ 10 g d'alcool pur : 10 cl de vin,
+   25 cl de bière, 3 cl de spiritueux. [ADMIS comme convention]
+   Repère de santé publique en France (Santé publique France, 2017) : pas
+   plus de 10 verres standard par semaine, pas plus de 2 par jour, et des
+   jours sans alcool. [ADMIS, source à vérifier] Avec des triglycérides
+   élevés, ton médecin peut conseiller moins, voire rien.                  */
+export const ALCOHOL = {
+  REF_CL: { biere: 25, vin: 10, spiritueux: 3 },
+  BEERS: ['bière', 'pils', 'pinte', 'cidre', 'blonde', 'brune', 'ambrée', 'panaché'],
+  SPIRITS: ['whisky', 'whiskey', 'vodka', 'rhum', 'gin', 'cognac', 'armagnac', 'calvados', 'eau-de-vie', 'pastis', 'ricard',
+    'liqueur', 'digestif', 'quetsch', 'grappa', 'limoncello', 'téquila', 'amaretto', 'baileys', 'mirabelle', 'schnaps'],
+  CONTAINERS_CL: { bouteille: 75, canette: 33, magnum: 150 },
+  DAILY_MAX: 2,               // verres standard par jour au-delà desquels la journée est signalée
+  FREE_DAYS_MIN: 3,           // [INDICATIF] jours sans alcool visés par semaine
+  MAX_PORTIONS: 10,           // plafond de saisie par mention (une bouteille de vin = 7,5)
+};
+
+/* ---------- 4 sexies. Synthèse hebdomadaire ----------
+   Affichée d'elle-même le dimanche à partir de FROM_HOUR, pour les 7 jours
+   écoulés (du dimanche précédent au samedi). Consultable à tout moment
+   depuis l'onglet Semaine.                                                 */
+export const SYNTHESIS = {
+  WEEKDAY: 0,                 // 0 = dimanche
+  FROM_HOUR: 6,
+};
+
 /* ---------- 4 quater. Rapport pour le médecin ---------- */
 export const REPORT = {
   WEEKS: 4,                   // nombre de semaines couvertes

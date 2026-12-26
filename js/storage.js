@@ -15,6 +15,7 @@ const KEYS = {
   lastExport: 'chol.lastExport.v1', // date de la dernière sauvegarde
   favorites: 'chol.favorites.v1',  // repas favoris
   bilans: 'chol.bilans.v1',        // bilans sanguins
+  synthSeen: 'chol.synthSeen.v1',  // dernière synthèse hebdomadaire lue
 };
 
 function read(key, fallback) {
@@ -98,6 +99,9 @@ export const store = {
     return write(KEYS.bilans, l);
   },
   removeBilan(id) { return write(KEYS.bilans, store.bilans().filter(b => b.id !== id)); },
+
+  synthSeen: () => read(KEYS.synthSeen, ''),
+  markSynthSeen: key => write(KEYS.synthSeen, key),
 
   lastExport: () => read(KEYS.lastExport, 0),
   markExported: () => write(KEYS.lastExport, Date.now()),
