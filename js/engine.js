@@ -151,10 +151,26 @@ function entryItems(entry, q, extra = {}) {
     if (q.grams) return q.grams / (entry.kind === 'dish' ? ref.plat : (ref[cat] || ref.default));
     return q.n ?? 1;
   };
+  // Plat composé : on garde la quantité du plat (dishQty) et le poids de
+  // chaque composant (perDish), pour pouvoir régler le plat d'un seul geste.
+  const dishQty = clampPortions((q.grams ? q.grams / ref.plat : (q.n ?? 1)) * q.mult);
   return entry.comps.map(c => ({
     label: entry.kw, cat: c.cat, portions: clampPortions(base(c.cat) * c.p * q.mult), source: 'texte',
-    ...(entry.kind === 'dish' ? { dish: entry.kw } : {}), ...extra,
+    ...(entry.kind === 'dish' ? { dish: entry.kw, perDish: c.p, dishQty } : {}), ...extra,
   }));
+}
+
+/* Change le nombre de portions : d'un aliment (index) ou d'un plat entier
+   (tous ses composants, proportionnellement). Renvoie la nouvelle liste. */
+export function setPortions(items, target, value) {
+  const v = clampPortions(value);
+  return items.map((it, i) => {
+    if (target.dish ? it.dish === target.dish : i === target.index) {
+      if (target.dish) return { ...it, dishQty: v, portions: clampPortions(v * (it.perDish ?? 1)) };
+      return { ...it, portions: v };
+    }
+    return it;
+  });
 }
 
 /* ---------------------------------------------------------------------
@@ -302,14 +318,17 @@ function quantityBefore(toks, start, used) {
 }
 const FLOCON = tokens('flocon')[0];
 /* Bornes : 0,5 à MAX_PORTIONS_PER_ITEM, arrondi à la demi-portion. */
-const clampPortions = n => Math.max(0.5, Math.min(PARSE.MAX_PORTIONS_PER_ITEM, Math.round((n || 1) * 2) / 2));
+const clampPortions = n => Math.max(0.5, Math.min(PARSE.MAX_PORTIONS_PER_ITEM, Math.round((Number.isFinite(n) ? n : 1) * 2) / 2));
 
 /* Fusionne deux mentions identiques ("pain... pain"). */
 function mergeSame(items) {
   const out = [];
   for (const it of items) {
     const same = out.find(o => o.cat === it.cat && o.label === it.label);
-    if (same) same.portions = clampPortions(same.portions + it.portions);
+    if (same) {
+      same.portions = clampPortions(same.portions + it.portions);
+      if (same.dish) same.dishQty = clampPortions((same.dishQty ?? 1) + (it.dishQty ?? 1));
+    }
     else out.push({ ...it });
   }
   return out;

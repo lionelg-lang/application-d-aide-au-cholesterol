@@ -5,7 +5,7 @@ import { LEVELS, LEVEL_ORDER, WINDOW_DAYS, FREQ, MEAL, PROFILE_RULES, TREATMENT 
 import { CATEGORIES } from './foods.js';
 import { HABITS } from './habits.js';
 import { store } from './storage.js';
-import { parseMeal, productToItem, evaluateMeal, weekSummary, suggestions, effectiveMax, searchFoods, swapHints } from './engine.js';
+import { parseMeal, productToItem, evaluateMeal, weekSummary, suggestions, effectiveMax, searchFoods, swapHints, setPortions } from './engine.js';
 import { doctorReport, sortedBilans, ldlTrend, luDate, lab } from './report.js';
 import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
 
@@ -114,13 +114,34 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
     renderResult();
   }
 
+  /* Ce qu'on garde d'un aliment dans le journal : le nécessaire pour
+     recalculer la fréquence et pour régler les portions plus tard. */
+  function toStored(it) {
+    return {
+      label: it.dish || it.label, cat: it.cat || null, portions: it.portions || 1, satRich: Boolean(it.satRich), source: it.source || 'texte',
+      ...(it.mods ? { mods: it.mods } : {}),
+      ...(it.dish ? { dish: it.dish, perDish: it.perDish ?? 1, dishQty: it.dishQty ?? 1 } : {}),
+      // Produit scanné : verdict tiré de l'étiquette, conservé tel quel.
+      ...(it.fixedLevel ? { fixedLevel: it.fixedLevel } : {}),
+      ...(it.nutriPenalty ? { nutriPenalty: it.nutriPenalty } : {}),
+    };
+  }
+
+  /* Réévalue le repas affiché (après un changement de portions). Un repas
+     déjà enregistré est exclu de son propre historique, puis mis à jour. */
+  function recompute() {
+    const { all, at, loggedId } = lastEval;
+    lastEval.ev = evaluateMeal(all, store.entries(), store.profile(), at, loggedId);
+    if (loggedId) store.updateEntryItems(loggedId, all.map(toStored));
+    renderResult();
+  }
+
   function logMeal() {
     const { all, at } = lastEval;
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     store.addEntry({
       id, ts: at, mealType: $('meal-type').value, text: draft.text,
-      // On garde le strict nécessaire pour recalculer la fréquence.
-      items: all.map(it => ({ label: it.dish || it.label, cat: it.cat || null, portions: it.portions || 1, satRich: Boolean(it.satRich), source: it.source || 'texte', ...(it.mods ? { mods: it.mods } : {}) })),
+      items: all.map(toStored),
     });
     lastEval.loggedId = id;
     lastEval.saved = { draft, when: $('meal-when').value };
@@ -147,6 +168,13 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
     }).join('') + `<optgroup label="Interaction avec un traitement">${Object.entries(CATEGORIES).filter(([, c]) => c.treatmentAlert).map(([id, c]) => `<option value="${id}">${esc(c.label)}</option>`).join('')}</optgroup>`;
   }
 
+  function stepperHtml(label, value, target) {
+    return `<div class="stepper"><span>${esc(label)}</span>
+      <button type="button" ${target} data-step="-1" aria-label="Une demi-portion de moins">−</button>
+      <output aria-live="polite">${num(value)}</output>
+      <button type="button" ${target} data-step="1" aria-label="Une demi-portion de plus">+</button></div>`;
+  }
+
   function scaleHtml(level) {
     const pos = LEVEL_ORDER.indexOf(level);
     return `<div class="scale" aria-hidden="true">${LEVEL_ORDER.map((_, i) => `<span class="${i <= pos ? 'on' : ''}"></span>`).join('')}</div>`;
@@ -169,13 +197,23 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
     advices.forEach(a => parts.push(`<div class="advice">${esc(a)}</div>`));
 
     if (ev.items.length) {
-      parts.push(`<ul class="items">${ev.items.map(r => {
+      const shownDish = new Set();
+      parts.push(`<ul class="items">${ev.items.map((r, i) => {
         const L = LEVELS[r.level];
+        // Un sélecteur par aliment ; pour un plat, un seul (sur son premier composant).
+        let stepper = '';
+        if (r.dish && !shownDish.has(r.dish)) {
+          shownDish.add(r.dish);
+          stepper = stepperHtml(`Portions du plat « ${r.dish} »`, r.dishQty ?? 1, `data-dish="${esc(r.dish)}"`);
+        } else if (!r.dish) {
+          stepper = stepperHtml('Portions', r.portions, `data-index="${i}"`);
+        }
         return `<li>
           <div class="name"><strong>${esc(r.dish ? `${r.dish} : ${r.catLabel.toLowerCase()}` : r.label)}${r.portions !== 1 ? ` × ${num(r.portions)}` : ''}</strong>
           <span class="tag" style="background:${L.color}">${esc(L.short)}</span></div>
           <div class="cat">${esc(r.dish ? 'Composition typique du plat' : r.catLabel)}${r.reliability ? ` · <span class="rel">${esc(relLabel[r.reliability] || '')}</span>` : ''}</div>
           ${r.typo ? `<div class="cat">Compris comme « ${esc(r.label)} » (tu as écrit « ${esc(r.typo)} »).</div>` : ''}
+          ${stepper}
           <ul>${r.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
         </li>`;
       }).join('')}</ul>`);
@@ -192,9 +230,14 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
       </div>`).join(''));
     }
 
-    if (lastEval.loggedId) {
+    if (lastEval.loggedId && lastEval.editing) {
       parts.push(`<div class="actions">
-        <p><strong>Ajouté au journal.</strong> Il compte désormais dans ta semaine.</p>
+        <p><strong>Repas du ${esc(fmtDay(lastEval.at))} à ${fmtTime(lastEval.at)}.</strong> Règle les portions si tu t'es resservi : chaque changement est enregistré aussitôt.</p>
+        <button type="button" class="ghost" id="btn-edit-done">Terminé</button>
+      </div>`);
+    } else if (lastEval.loggedId) {
+      parts.push(`<div class="actions">
+        <p><strong>Ajouté au journal.</strong> Il compte désormais dans ta semaine. Resservi ? Ajuste les portions ci-dessus.</p>
         <button type="button" class="ghost" id="btn-undo">Annuler l'ajout</button>
         ${favButton()}
       </div>`);
@@ -210,6 +253,7 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
 
   /* Le repas évalué peut devenir un favori (texte + produits scannés). */
   function currentMealSource() {
+    if (lastEval.editing) return { text: lastEval.text || '', scanned: [] };
     return lastEval.loggedId ? lastEval.saved.draft : draft;
   }
   function favButton() {
@@ -220,6 +264,14 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
   }
 
   $('result').addEventListener('click', e => {
+    const step = e.target.dataset.step;
+    if (step) {
+      const { dish, index } = e.target.dataset;
+      const cur = dish ? (lastEval.all.find(it => it.dish === dish)?.dishQty ?? 1) : lastEval.all[Number(index)].portions;
+      lastEval.all = setPortions(lastEval.all, dish ? { dish } : { index: Number(index) }, cur + 0.5 * Number(step));
+      recompute();
+      return;
+    }
     if (e.target.id === 'btn-fav') {
       const src = currentMealSource();
       const name = (src.text || src.scanned.map(s => s.label).join(', ')).trim();
@@ -238,6 +290,7 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
       return;
     }
     if (e.target.id === 'btn-log') { logMeal(); renderResult(); return; }
+    if (e.target.id === 'btn-edit-done') { lastEval = null; $('result').innerHTML = '<p class="msg">Modifications enregistrées.</p>'; return; }
     if (e.target.id === 'btn-undo') {
       store.removeEntry(lastEval.loggedId);
       draft = lastEval.saved.draft;
@@ -344,12 +397,25 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
         const L = LEVELS[ev.meal?.level || 'neutre'];
         return `<div class="entry"><span class="dot" style="background:${L.color}" title="${esc(L.label)}"></span>
           <div class="txt">${esc([...new Set(e.items.map(i => i.label))].join(', ') || e.text)}<small>${esc(e.mealType)} · ${fmtTime(e.ts)} · ${esc(L.label)}</small></div>
+          <button type="button" class="ghost small" data-edit="${esc(e.id)}">Modifier</button>
           <button type="button" class="ghost small" data-redo="${esc(e.id)}">Refaire</button>
           <button type="button" class="ghost small" data-del="${esc(e.id)}">Supprimer</button></div>`;
       }).join('')}</div>`).join('') || '<p class="hint">Aucun repas noté pour l\'instant.</p>';
   }
 
   $('journal').addEventListener('click', e => {
+    const edit = e.target.dataset.edit;
+    if (edit) {
+      const en = store.entries().find(x => x.id === edit);
+      if (!en) return;
+      const all = en.items.map(it => ({ ...it }));
+      lastEval = { all, at: en.ts, unknown: [], mode: 'edit', loggedId: en.id, saved: null, editing: true, text: en.text };
+      location.hash = '#evaluer';
+      lastEval.ev = evaluateMeal(all, store.entries(), store.profile(), en.ts, en.id);
+      renderResult();
+      setTimeout(() => $('result').scrollIntoView({ block: 'start' }), 60);
+      return;
+    }
     const redo = e.target.dataset.redo;
     if (redo) {
       const en = store.entries().find(x => x.id === redo);

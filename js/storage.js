@@ -38,6 +38,11 @@ function cleanEntry(e) {
       portions: Number.isFinite(Number(it.portions)) && Number(it.portions) > 0 ? Number(it.portions) : 1,
       satRich: Boolean(it.satRich), source: String(it.source || 'texte'),
       ...(Array.isArray(it.mods) ? { mods: it.mods.filter(m => typeof m === 'string') } : {}),
+      ...(typeof it.dish === 'string' ? { dish: it.dish } : {}),
+      ...(Number.isFinite(it.perDish) ? { perDish: it.perDish } : {}),
+      ...(Number.isFinite(it.dishQty) ? { dishQty: it.dishQty } : {}),
+      ...(['excellent', 'bon', 'neutre', 'occasionnel', 'limiter'].includes(it.fixedLevel) ? { fixedLevel: it.fixedLevel } : {}),
+      ...(Number.isInteger(it.nutriPenalty) && it.nutriPenalty > 0 && it.nutriPenalty < 5 ? { nutriPenalty: it.nutriPenalty } : {}),
     }));
   return { id: String(e.id ?? `${e.ts}-${Math.random().toString(36).slice(2, 7)}`), ts: e.ts, mealType: String(e.mealType || ''), text: String(e.text || ''), items };
 }
@@ -50,6 +55,7 @@ export const store = {
   saveEntries: list => write(KEYS.entries, list),
   addEntry(entry) { const l = store.entries(); l.push(entry); return write(KEYS.entries, l); },
   removeEntry(id) { return write(KEYS.entries, store.entries().filter(e => e.id !== id)); },
+  updateEntryItems(id, items) { return write(KEYS.entries, store.entries().map(e => (e.id === id ? { ...e, items } : e))); },
 
   profile: () => ({ ...DEFAULT_PROFILE, ...read(KEYS.profile, {}) }),
   saveProfile: p => write(KEYS.profile, p),

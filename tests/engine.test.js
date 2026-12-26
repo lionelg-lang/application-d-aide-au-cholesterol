@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { parseMeal, evaluateMeal, productToItem, weekSummary, suggestions, searchFoods, tokens } from '../js/engine.js';
 import { KEYWORDS, DISHES, CATEGORIES } from '../js/foods.js';
-import { swapHints, fiberCount } from '../js/engine.js';
+import { swapHints, fiberCount, setPortions } from '../js/engine.js';
 import { doctorReport, ldlTrend, luDate, weeklyStats } from '../js/report.js';
 
 const DAY = 86400000;
@@ -317,6 +317,27 @@ test('rapport médecin : semaines, saisie, interactions, bilans', () => {
   assert.ok(!text.includes('40'), 'repas hors période exclu des comptes');
   assert.match(luDate(new Date(2026, 11, 5).getTime()), /^05\.12\.2026$/);
   assert.equal(ldlTrend([{ date: '2026-01-01', ldl: '1,5' }]), null);
+});
+
+test('portions réglables : un aliment, ou un plat entier proportionnellement', () => {
+  const items = parseMeal('raclette, 2 œufs').items;
+  const rac = items.filter(i => i.dish === 'raclette');
+  assert.ok(rac.every(i => i.dishQty === 1));
+  assert.equal(rac.find(i => i.cat === 'fromage').perDish, 2);
+  const more = setPortions(items, { dish: 'raclette' }, 1.5);
+  assert.equal(more.find(i => i.cat === 'fromage').portions, 3, 'fromage : 2 × 1,5');
+  assert.equal(more.find(i => i.cat === 'pommes_de_terre').portions, 1.5);
+  assert.equal(more.find(i => i.cat === 'oeufs').portions, 2, 'les autres aliments ne bougent pas');
+  const idx = items.findIndex(i => i.cat === 'oeufs');
+  assert.equal(setPortions(items, { index: idx }, 3)[idx].portions, 3);
+  assert.equal(setPortions(items, { index: idx }, 0)[idx].portions, 0.5, 'minimum une demi-portion');
+  assert.equal(parseMeal('2 raclettes').items[0].dishQty, 2);
+  // Se resservir change le verdict selon la fréquence
+  const hist = [entry(2, [{ cat: 'fromage', portions: 2 }])];
+  const once = evaluateMeal(parseMeal('fromage').items, hist, {}, NOW).items[0].level;
+  const twice = evaluateMeal(setPortions(parseMeal('fromage').items, { index: 0 }, 2), hist, {}, NOW).items[0].level;
+  assert.equal(once, 'occasionnel');
+  assert.equal(twice, 'limiter', '2 + 2 portions dépassent le seuil de 3');
 });
 
 console.log(`\n${n} tests réussis.`);
