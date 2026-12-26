@@ -11,7 +11,7 @@
    Tous les seuils viennent de config.js et foods.js.
    ===================================================================== */
 import { WINDOW_DAYS, LEVELS, LEVEL_ORDER, FREQ, MEAL, PARSE, PROFILE_RULES, SCAN, SOLUBLE_FIBER, ALCOHOL } from './config.js';
-import { CATEGORIES, KEYWORDS, DISHES, MODIFIERS, OFF_CATEGORY_MAP } from './foods.js';
+import { CATEGORIES, KEYWORDS, DISHES, MODIFIERS, OFF_CATEGORY_MAP, CARRIERS, FLOUR_CATS, FLOUR_OVERRIDE } from './foods.js';
 
 const DAY_MS = 86400000;
 
@@ -224,7 +224,7 @@ export function parseMeal(text, customWords = []) {
         }
         if (!ok) continue;
         for (let j = 0; j < n; j++) used[i + j] = true;
-        items.push(...entryItems(entry, quantityBefore(toks, i, used), typo ? { typo } : {}));
+        items.push(...entryItems(entry, quantityBefore(toks, i, used), { ...(typo ? { typo } : {}), _s: i, _e: i + n, _kind: entry.kind }));
         found++;
       }
     }
@@ -238,17 +238,19 @@ export function parseMeal(text, customWords = []) {
       const guess = fuzzyFind(t, dict);
       if (!guess) return;
       used[i] = true;
-      items.push(...entryItems(guess, quantityBefore(toks, i, used), { typo: t }));
+      items.push(...entryItems(guess, quantityBefore(toks, i, used), { typo: t, _s: i, _e: i + 1, _kind: guess.kind }));
       found++;
     });
     dropFormWords(items, segStart);
+    applyCarriers(items, segStart, toks);
     applyModifiers(items, segStart, toks);
     const rest = toks.filter((t, i) => significant(i));
     // key : mots significatifs déjà normalisés (servent de mot-clé perso).
     // partial : le segment contenait aussi des aliments reconnus.
     if (rest.length) unknown.push({ label: found ? rest.join(' ') : seg, key: rest.join(' '), partial: found > 0 });
   }
-  return { items: mergeSame(items), unknown };
+  // Positions internes retirées avant de rendre le résultat.
+  return { items: mergeSame(items.map(({ _s, _e, _kind, ...it }) => it)), unknown };
 }
 
 /* Recherche dans les aliments reconnus (onglet Profil). */
@@ -285,6 +287,45 @@ function applyModifiers(items, start, toks) {
       else if (m.appliesTo && m.appliesTo.includes(it.cat)) it.mods = [...(it.mods || []), id];
     }
   }
+}
+
+/* Aliments "support" (CARRIERS dans foods.js) : "pain de maïs" est un seul
+   aliment, "pain aux noix" ne compte pas les noix à part, "pâtes au saumon"
+   garde les deux. */
+const CARRIER_RULES = Object.fromEntries(Object.entries(CARRIERS).map(([w, r]) => [tokens(w)[0], r]));
+const OVERRIDES = Object.fromEntries(Object.entries(FLOUR_OVERRIDE).map(([w, c]) => [tokens(w).join(' '), c]));
+const DE = new Set(tokens('de d du des'));
+const AUX = new Set(tokens('au aux à la l'));
+function applyCarriers(items, start, toks) {
+  const seg = items.slice(start);
+  const drop = new Set();
+  for (const c of seg) {
+    if (c._kind !== 'simple' || drop.has(c)) continue;
+    const rule = CARRIER_RULES[tokens(c.label)[0]];
+    if (!rule) continue;
+    // Mots de liaison juste après le support : "de", "d'", "aux", "à la"...
+    let k = c._e, link = null;
+    while (k < toks.length && (DE.has(toks[k]) || AUX.has(toks[k]))) { link = link || (DE.has(toks[k]) ? 'de' : 'aux'); k++; }
+    if (!link) continue;
+    const xs = seg.filter(x => x !== c && x._s === k);
+    if (!xs.length || xs.some(x => CATEGORIES[x.cat]?.treatmentAlert)) continue;
+    const mode = rule[link];
+    if (link === 'de' && mode === 'flour') {
+      const x = xs[0];
+      const flourCat = OVERRIDES[tokens(x.label).join(' ')] || x.cat;
+      if (xs.length === 1 && FLOUR_CATS.includes(flourCat)) {
+        // Un seul aliment : le support, dans la catégorie de la farine.
+        c.cat = flourCat;
+        c.label = `${c.label} ${toks[c._e] === tokens("d'")[0] ? "d'" : 'de '}${x.label}`.replace("d' ", "d'");
+        drop.add(x);
+      } else {
+        drop.add(c);                         // "pain de viande" : seule la viande compte
+      }
+    } else if (mode === 'drop') {
+      xs.forEach(x => drop.add(x));          // garniture ou ingrédient : pas de portion à part
+    }
+  }
+  if (drop.size) items.splice(start, seg.length, ...seg.filter(x => !drop.has(x)));
 }
 
 /* Retire "flocons" / "farine" seuls quand le segment nomme aussi l'aliment. */

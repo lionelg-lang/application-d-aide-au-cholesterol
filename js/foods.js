@@ -325,7 +325,7 @@ const D = {
   avocat: ['avocat', 'guacamole', 'olive', 'tapenade'],
   soja: ['tofu', 'soja', 'tempeh', 'edamame', 'boisson au soja', 'lait de soja', 'yaourt au soja', 'tofu soyeux', 'protéine de soja', 'steak de soja', 'seitan', 'steak végétal', 'galette végétale', 'boulette végétale', 'haché végétal', 'miso', 'flocon de soja'],
   sterols: ['stérol', 'stanol', 'margarine enrichie', 'pro-activ', 'proactiv', 'benecol'],
-  cereales_completes: ['pain complet', 'pain aux céréales', 'pain de seigle', 'pain noir', 'riz complet', 'pâtes complètes', 'quinoa', 'sarrasin', 'boulgour', 'épeautre', 'pain intégral', 'céréales complètes', 'millet', 'pain multicéréale', 'pain au levain complet', 'galette de sarrasin', 'riz sauvage', 'pop-corn', 'châtaigne', 'marron', 'pain suédois', 'polenta complète', 'pâtes au blé complet', 'farine complète', 'pain d\'épeautre', 'riz noir', 'orge perlé complet', 'flocons de quinoa', 'flocon', 'flocon d\'épeautre', 'flocon de blé', 'flocon de blé complet', 'flocon de seigle', 'flocon de millet', 'flocon de céréales', 'seigle', 'porridge d\'épeautre', 'porridge de sarrasin', 'porridge de quinoa', 'muesli d\'épeautre', 'kamut', 'blé khorasan', 'amarante', 'teff', 'sorgho', 'fonio', 'multicéréale', '5 céréales', '3 céréales', 'riz rouge de camargue'],
+  cereales_completes: ['pain complet', 'pain aux céréales', 'pain de seigle', 'pain noir', 'riz complet', 'pâtes complètes', 'quinoa', 'sarrasin', 'boulgour', 'épeautre', 'pain intégral', 'céréales complètes', 'millet', 'pain multicéréale', 'pain au levain complet', 'galette de sarrasin', 'riz sauvage', 'pop-corn', 'châtaigne', 'marron', 'pain suédois', 'polenta complète', 'pâtes au blé complet', 'farine complète', 'pain d\'épeautre', 'riz noir', 'orge perlé complet', 'flocons de quinoa', 'flocon', 'flocon d\'épeautre', 'flocon de blé', 'flocon de blé complet', 'flocon de seigle', 'flocon de millet', 'flocon de céréales', 'seigle', 'porridge d\'épeautre', 'porridge de sarrasin', 'porridge de quinoa', 'muesli d\'épeautre', 'kamut', 'blé khorasan', 'amarante', 'teff', 'sorgho', 'fonio', 'multicéréale', '5 céréales', '3 céréales', 'riz rouge de camargue', 'galette', 'froment'],
   volaille: ['poulet', 'dinde', 'volaille', 'pintade', 'blanc de poulet', 'escalope de dinde', 'filet de poulet', 'lapin', 'escalope', 'cuisse de poulet', 'aiguillette de poulet', 'poulet rôti', 'poulet grillé', 'caille', 'frango', 'coquelet', 'chapon', 'poule', 'viande blanche', 'dinde aux marrons', 'émincé de poulet', 'brochette de poulet', 'poulet tandoori', 'poulet basquaise', 'poulet curry', 'poulet au curry', 'grenouille', 'cuisse de grenouille'],
   laitier_maigre: ['yaourt nature', 'yaourt', 'fromage blanc', 'skyr', 'lait écrémé', 'lait demi-écrémé', 'faisselle', 'yaourt 0%', 'kéfir', 'lait', 'fromage blanc 0%', 'cottage cheese', 'petit-suisse', 'lait fermenté', 'boisson à l\'avoine', 'lait d\'avoine', 'boisson aux amandes', 'lait d\'amande', 'boisson végétale', 'yaourt grec 0%', 'quark', 'yaourt brassé', 'café au lait', 'cappuccino', 'latte', 'café crème', 'lait ribot', 'babeurre'],
   chocolat_noir: ['chocolat noir', 'cacao', 'chocolat noir 70%', 'chocolat 85%'],
@@ -417,6 +417,49 @@ export const MODIFIERS = {
     reliability: 'ADMIS',
   },
 };
+
+/* ---------------------------------------------------------------------
+   Aliments "support" : pain, pâtes, galette, gâteau...
+   La règle porte sur le premier mot de l'aliment reconnu ("pain complet"
+   est un support "pain").
+     de      : "support de X" = fait avec X.
+               'flour' : si X est une farine (catégorie de FLOUR_CATS), un seul
+                         aliment, dans la catégorie de X ("pain de sarrasin" =
+                         céréale complète) ; sinon seul X compte ("pain de
+                         viande" = viande).
+               'drop'  : X est un ingrédient, seul le support compte
+                         ("gâteau de riz").
+     aux     : "support au / aux / à la X" = garni de X.
+               'drop'  : la garniture ne compte pas à part ("pain aux noix",
+                         "gâteau aux carottes").
+               'keep'  : la garniture est une vraie portion ("pâtes au saumon").
+   Un aliment en interaction avec le traitement n'est jamais retiré.
+   --------------------------------------------------------------------- */
+export const CARRIERS = {
+  pain: { de: 'flour', aux: 'drop' },
+  biscotte: { de: 'flour', aux: 'drop' },
+  cracker: { de: 'flour', aux: 'drop' },
+  pâte: { de: 'flour', aux: 'keep' },
+  nouille: { de: 'flour', aux: 'keep' },
+  galette: { de: 'flour', aux: 'keep' },
+  crêpe: { de: 'flour', aux: 'keep' },
+  wrap: { de: 'flour', aux: 'keep' },
+  tortilla: { de: 'flour', aux: 'keep' },
+  gâteau: { de: 'drop', aux: 'drop' },
+  tarte: { de: 'drop', aux: 'drop' },
+  biscuit: { de: 'drop', aux: 'drop' },
+  cake: { de: 'drop', aux: 'drop' },
+  muffin: { de: 'drop', aux: 'drop' },
+  brioche: { de: 'drop', aux: 'drop' },
+  gaufre: { de: 'drop', aux: 'drop' },
+  cookie: { de: 'drop', aux: 'drop' },
+  madeleine: { de: 'drop', aux: 'drop' },
+  financier: { de: 'drop', aux: 'drop' },
+};
+export const FLOUR_CATS = ['cereales_completes', 'cereales_raffinees', 'avoine_orge', 'legumineuses', 'soja'];
+// Farines dont la catégorie diffère de l'aliment lui-même (le maïs légume
+// devient une farine raffinée dans "pain de maïs").
+export const FLOUR_OVERRIDE = { maïs: 'cereales_raffinees', blé: 'cereales_raffinees', froment: 'cereales_raffinees' };
 
 /* ---------------------------------------------------------------------
    Plats composés : un nom de plat -> plusieurs aliments évalués.

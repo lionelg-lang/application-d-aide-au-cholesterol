@@ -385,4 +385,21 @@ test('synthèse : alcool, jours chargés, objectifs, triglycérides', () => {
   assert.equal(weeklySynthesis([], {}, sun).headline, 'Aucun repas noté cette semaine');
 });
 
+test('aliments support : « pain de maïs » est un seul pain', () => {
+  const r = t => parseMeal(t).items.map(i => i.cat);
+  assert.deepEqual(r('pain de maïs'), ['cereales_raffinees']);
+  assert.equal(parseMeal('pain de maïs').items[0].label, 'pain de maïs');
+  assert.deepEqual(r('pain de sarrasin'), ['cereales_completes']);
+  assert.deepEqual(r('pâtes de lentilles'), ['legumineuses'], 'pâtes de légumineuses');
+  assert.deepEqual(r('crêpe de sarrasin'), ['cereales_completes']);
+  assert.deepEqual(r('pain de viande'), ['viande_rouge'], 'pain de viande = viande');
+  assert.deepEqual(r('pain aux noix'), ['cereales_raffinees'], 'garniture du pain : pas de portion à part');
+  assert.deepEqual(r('gâteau aux carottes'), ['patisserie']);
+  assert.deepEqual(r('pâtes au saumon').sort(), ['cereales_raffinees', 'poisson_gras'], 'garniture des pâtes : vraie portion');
+  assert.deepEqual(r('galette au jambon').sort(), ['cereales_completes', 'charcuterie_maigre']);
+  assert.ok(r('tarte au pamplemousse').includes('pamplemousse'), 'alerte traitement jamais retirée');
+  assert.equal(parseMeal('2 tranches de pain de maïs').items[0].portions, 2);
+  assert.deepEqual(r('pain et fromage').sort(), ['cereales_raffinees', 'fromage'], 'liaison « et » : deux aliments');
+});
+
 console.log(`\n${n} tests réussis.`);
