@@ -29,8 +29,13 @@
   <section id="v-evaluer" class="view">
     <div id="reminders"></div>
     <form id="meal-form" autocomplete="off">
+      <div id="favs-wrap" hidden>
+        <p class="hint">Mes favoris : un appui enregistre le repas (annulable).</p>
+        <ul id="favorites" class="chips"></ul>
+      </div>
       <label for="meal-text" class="big">Qu'est-ce que tu manges ?</label>
       <textarea id="meal-text" rows="3" placeholder="ex. saumon, riz complet et brocolis"></textarea>
+      <ul id="live-hints" class="tips" aria-live="polite"></ul>
 
       <div class="row">
         <button type="button" id="btn-scan" class="ghost">Scanner un produit</button>
@@ -70,6 +75,17 @@
     <div id="week-goals" class="bars"></div>
     <h3>Journal</h3>
     <div id="journal"></div>
+    <h3>Rapport pour ton médecin</h3>
+    <p class="hint">Résumé des 4 dernières semaines et de tes bilans, à copier dans un courriel ou à imprimer pour ta consultation.</p>
+    <button type="button" id="btn-report" class="ghost">Préparer le rapport</button>
+    <div id="report-box" hidden>
+      <pre id="report"></pre>
+      <div class="row">
+        <button type="button" id="btn-report-copy" class="ghost">Copier</button>
+        <button type="button" id="btn-report-print" class="ghost">Imprimer</button>
+      </div>
+      <p id="report-msg" class="msg" aria-live="polite"></p>
+    </div>
     <h3>Sauvegarde</h3>
     <p class="hint">Tes données restent sur ce téléphone. Exporte-les de temps en temps.</p>
     <div class="row">
@@ -122,6 +138,22 @@
       <button type="submit" class="primary wide">Enregistrer</button>
       <p id="p-msg" class="msg wide" aria-live="polite"></p>
     </form>
+
+    <h2>Mes bilans sanguins</h2>
+    <p class="hint">Reporte les valeurs de tes prises de sang. Elles figurent dans le rapport pour ton médecin et ne servent à aucun calcul.</p>
+    <form id="bilan-form" class="grid">
+      <label class="field">Date <input id="b-date" type="date" required></label>
+      <label class="field">Unité
+        <select id="b-unit"><option>g/L</option><option>mmol/L</option></select>
+      </label>
+      <label class="field">LDL <input id="b-ldl" type="text" inputmode="decimal" placeholder="ex. 1,30"></label>
+      <label class="field">HDL <input id="b-hdl" type="text" inputmode="decimal"></label>
+      <label class="field">Triglycérides <input id="b-tg" type="text" inputmode="decimal"></label>
+      <label class="field">Cholestérol total <input id="b-total" type="text" inputmode="decimal"></label>
+      <button type="submit" class="ghost wide">Ajouter ce bilan</button>
+      <p id="b-msg" class="msg wide" aria-live="polite"></p>
+    </form>
+    <ul id="bilans" class="results"></ul>
 
     <h2>Aliments reconnus</h2>
     <p class="hint">Vérifie comment un aliment ou un plat est compris. Fautes de frappe tolérées.</p>

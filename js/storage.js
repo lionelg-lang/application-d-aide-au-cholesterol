@@ -13,6 +13,8 @@ const KEYS = {
   draft: 'chol.draft.v1',         // repas en cours de saisie
   accepted: 'chol.accepted.v1',   // avertissement médical lu
   lastExport: 'chol.lastExport.v1', // date de la dernière sauvegarde
+  favorites: 'chol.favorites.v1',  // repas favoris
+  bilans: 'chol.bilans.v1',        // bilans sanguins
 };
 
 function read(key, fallback) {
@@ -75,6 +77,22 @@ export const store = {
   accepted: () => read(KEYS.accepted, false),
   accept: () => write(KEYS.accepted, true),
 
+  favorites: () => read(KEYS.favorites, []),
+  addFavorite(fav) {
+    const l = store.favorites().filter(f => f.text !== fav.text || JSON.stringify(f.scanned || []) !== JSON.stringify(fav.scanned || []));
+    l.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, ...fav });
+    return write(KEYS.favorites, l);
+  },
+  removeFavorite(id) { return write(KEYS.favorites, store.favorites().filter(f => f.id !== id)); },
+
+  bilans: () => read(KEYS.bilans, []),
+  addBilan(b) {
+    const l = store.bilans();
+    l.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, ...b });
+    return write(KEYS.bilans, l);
+  },
+  removeBilan(id) { return write(KEYS.bilans, store.bilans().filter(b => b.id !== id)); },
+
   lastExport: () => read(KEYS.lastExport, 0),
   markExported: () => write(KEYS.lastExport, Date.now()),
 
@@ -82,6 +100,7 @@ export const store = {
     app: 'cholesterol-coach', version: 1, exportedAt: new Date().toISOString(),
     entries: read(KEYS.entries, []), profile: read(KEYS.profile, {}),
     words: store.words(), habits: store.habits(),
+    favorites: store.favorites(), bilans: store.bilans(),
   }, null, 2),
   /* Import : seuls les repas bien formés sont repris, le reste est écarté
      et compté. Un fichier abîmé ne peut donc pas casser l'onglet Semaine. */
@@ -94,6 +113,8 @@ export const store = {
     if (d.profile && typeof d.profile === 'object') write(KEYS.profile, d.profile);
     if (Array.isArray(d.words)) write(KEYS.words, d.words.filter(w => w && typeof w.kw === 'string' && typeof w.cat === 'string'));
     if (d.habits && typeof d.habits === 'object') write(KEYS.habits, d.habits);
+    if (Array.isArray(d.favorites)) write(KEYS.favorites, d.favorites.filter(f => f && typeof f.text === 'string' && typeof f.name === 'string'));
+    if (Array.isArray(d.bilans)) write(KEYS.bilans, d.bilans.filter(b => b && /^\d{4}-\d{2}-\d{2}$/.test(String(b.date))));
     return { kept: entries.length, rejected: d.entries.length - entries.length };
   },
   wipe() { Object.values(KEYS).forEach(k => { try { localStorage.removeItem(k); } catch {} }); },

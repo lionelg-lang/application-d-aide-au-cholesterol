@@ -14,7 +14,8 @@ Application web mobile (PWA) qui évalue tes repas selon leur effet sur le chole
 | `js/foods.js` | Catégories d'aliments, seuils par catégorie, mots-clés |
 | `js/engine.js` | Moteur de verdict (fonctions pures, testées) |
 | `js/habits.js` | Habitudes proposées |
-| `js/storage.js` | Sauvegarde locale |
+| `js/storage.js` | Sauvegarde locale (journal, favoris, bilans) |
+| `js/report.js` | Rapport pour le médecin (texte à copier ou imprimer) |
 | `js/scanner.js` | Caméra + Open Food Facts |
 | `js/app.js` | Interface |
 | `sw.js`, `manifest.webmanifest`, `icon.svg` | Installation sur l'écran d'accueil, hors ligne |
@@ -57,3 +58,9 @@ Après modification d'un fichier, change `VERSION` dans `sw.js` (ex. `chol-v2`) 
 - Journal et profil restent sur ton téléphone (stockage du navigateur). Pense à exporter (onglet Semaine) : l'app te le rappelle chaque semaine.
 - Aucune police ni bibliothèque n'est chargée depuis un site tiers.
 - Seul le scan contacte Open Food Facts, avec le code-barres du produit.
+
+## Fonctions principales
+- **Évaluer** : texte libre ou scan ; « Je l'ai mangé » enregistre (annulable), « Juste tester » non. Remplacements proposés pendant la saisie. Repas favoris en un appui.
+- **Semaine** : seuils, budget de graisses saturées, fibres solubles, journal (avec « Refaire »), rapport de 4 semaines pour ton médecin.
+- **Habitudes** : conseils adaptés à ta semaine, habitudes à cocher.
+- **Profil** : données personnelles, bilans sanguins, recherche dans les aliments reconnus, règles utilisées.

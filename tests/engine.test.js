@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { parseMeal, evaluateMeal, productToItem, weekSummary, suggestions, searchFoods, tokens } from '../js/engine.js';
 import { KEYWORDS, DISHES, CATEGORIES } from '../js/foods.js';
+import { swapHints, fiberCount } from '../js/engine.js';
+import { doctorReport, ldlTrend, luDate, weeklyStats } from '../js/report.js';
 
 const DAY = 86400000;
 const NOW = new Date(2026, 11, 19, 12, 0).getTime();
@@ -277,6 +279,44 @@ test('M3 scan : la composition abaisse le verdict de la catégorie', () => {
 test('m7 triglycérides : une pâtisserie reste occasionnelle', () => {
   assert.equal(mealLevel('croissant', [], { tgHigh: true }), 'occasionnel');
   assert.equal(mealLevel('vin', [{ id: 'a', ts: NOW - DAY, items: [{ cat: 'alcool', portions: 1 }] }], { tgHigh: true }), 'limiter');
+});
+
+/* ===== Priorité 3 ===== */
+test('remplacements proposés : seulement pour les aliments occasionnels ou à limiter', () => {
+  const hist = [entry(1, [steak]), entry(2, [steak])];
+  const h = swapHints(evaluateMeal(parseMeal('entrecôte, brocoli, riz complet').items, hist, {}, NOW));
+  assert.equal(h.length, 1);
+  assert.equal(h[0].cat, 'viande_rouge');
+  assert.ok(h[0].swap.includes('Poisson gras'));
+  assert.equal(swapHints(evaluateMeal(parseMeal('saumon, brocoli').items, [], {}, NOW)).length, 0);
+});
+
+test('fibres solubles : avoine + orge + légumineuses + psyllium', () => {
+  assert.equal(fiberCount({ avoine_orge: 3, legumineuses: 2, psyllium: 1, fruits: 9 }), 6);
+  const s = weekSummary([entry(1, [{ cat: 'avoine_orge', portions: 2 }, { cat: 'legumineuses', portions: 1 }])], {}, NOW);
+  assert.equal(s.fiber.count, 3);
+  assert.equal(s.fiber.min, 10);
+  assert.ok(suggestions([entry(1, [steak])], {}, NOW).some(t => t.text.startsWith('Fibres solubles')));
+});
+
+test('rapport médecin : semaines, saisie, interactions, bilans', () => {
+  const hist = [
+    entry(1, [steak]), entry(3, [steak, { cat: 'pamplemousse', portions: 1 }]),
+    entry(10, [{ cat: 'avoine_orge', portions: 1 }]), entry(40, [steak]),
+  ];
+  const bilans = [{ date: '2026-06-01', ldl: '1,60', unit: 'g/L' }, { date: '2026-11-15', ldl: '1,20', hdl: '0,50', unit: 'g/L' }];
+  const { text, weeks } = doctorReport(hist, { treatment: 'Mon traitement' }, bilans, NOW);
+  assert.equal(weeks.length, 4);
+  assert.equal(weeks[3].counts.viande_rouge, 2, 'S0 = 7 derniers jours');
+  assert.equal(weeks[2].counts.avoine_orge, 1);
+  assert.ok(text.includes('Traitement déclaré : Mon traitement'));
+  assert.ok(text.includes('Pamplemousse, pomelo'), 'interaction listée');
+  assert.ok(text.includes('1,60 -> 1,20 (-25 %)'), 'évolution du LDL, deux décimales');
+  assert.ok(text.split('\n').filter(l => /\s{2,}\d+$/.test(l) && /\[\d+\]/.test(l)).every(l => l.length === text.split('\n').find(x => x.includes('Viande rouge')).length), 'colonnes alignées');
+  assert.ok(text.includes('Saisie incomplète'), 'saisie lacunaire signalée');
+  assert.ok(!text.includes('40'), 'repas hors période exclu des comptes');
+  assert.match(luDate(new Date(2026, 11, 5).getTime()), /^05\.12\.2026$/);
+  assert.equal(ldlTrend([{ date: '2026-01-01', ldl: '1,5' }]), null);
 });
 
 console.log(`\n${n} tests réussis.`);

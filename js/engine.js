@@ -10,7 +10,7 @@
    5. suggestions(journal, profil, date)   habitudes personnalisées
    Tous les seuils viennent de config.js et foods.js.
    ===================================================================== */
-import { WINDOW_DAYS, LEVELS, LEVEL_ORDER, FREQ, MEAL, PARSE, PROFILE_RULES, SCAN } from './config.js';
+import { WINDOW_DAYS, LEVELS, LEVEL_ORDER, FREQ, MEAL, PARSE, PROFILE_RULES, SCAN, SOLUBLE_FIBER } from './config.js';
 import { CATEGORIES, KEYWORDS, DISHES, MODIFIERS, OFF_CATEGORY_MAP } from './foods.js';
 
 const DAY_MS = 86400000;
@@ -569,7 +569,28 @@ export function weekSummary(entries, profile = {}, at = Date.now()) {
   const limits = rows.filter(r => r.max !== null && !r.min).sort((a, b) => ratio(b) - ratio(a));
   const goals = rows.filter(r => r.min).sort((a, b) => a.count / a.min - b.count / b.min);
   const other = rows.filter(r => !limits.includes(r) && !goals.includes(r));
-  return { limits, goals, other, sat, satBudget: FREQ.SAT_BUDGET_PER_WEEK };
+  const fiber = { label: SOLUBLE_FIBER.label, count: fiberCount(counts), min: SOLUBLE_FIBER.minPerWeek };
+  return { limits, goals, other, sat, satBudget: FREQ.SAT_BUDGET_PER_WEEK, fiber };
+}
+/* Portions de fibres solubles : somme des catégories de SOLUBLE_FIBER. */
+export const fiberCount = counts => SOLUBLE_FIBER.cats.reduce((n, c) => n + (counts[c] || 0), 0);
+
+/* ---------------------------------------------------------------------
+   Remplacements proposés pendant la saisie : pour chaque aliment jugé
+   "occasionnel" ou "à limiter" compte tenu de la semaine, l'alternative
+   de sa catégorie (champ swap de foods.js).
+   --------------------------------------------------------------------- */
+export function swapHints(evaluation, max = 3) {
+  const seen = new Set();
+  const out = [];
+  for (const r of evaluation?.items || []) {
+    const c = r.cat && CATEGORIES[r.cat];
+    if (!c || !c.swap || seen.has(r.cat) || LEVELS[r.level].score > LEVELS.occasionnel.score) continue;
+    seen.add(r.cat);
+    out.push({ label: r.dish || r.label, cat: r.cat, level: r.level, swap: c.swap, treatment: Boolean(r.treatmentAlert) });
+    if (out.length >= max) break;
+  }
+  return out;
 }
 const ratio = r => (r.max ? r.count / r.max : r.count ? 99 : 0);
 
@@ -600,6 +621,9 @@ export function suggestions(entries, profile = {}, at = Date.now()) {
     else if (r.max > 0 && r.count === r.max) out.push({ kind: 'warn', text: `${c.label} : seuil atteint (${fmt(r.count)} sur ${fmt(r.max)}). Fais une pause jusqu'à la fin de la période.` });
   }
   if (s.sat > s.satBudget) out.push({ kind: 'stop', text: `Graisses saturées : ${fmt(s.sat)} portions riches sur ${s.satBudget} cette semaine. Prochains repas : poisson, légumineuses, huile de colza ou d'olive.` });
+  if (hasData && s.fiber.count < s.fiber.min) {
+    out.push({ kind: 'go', text: `Fibres solubles : ${fmt(s.fiber.count)} portions sur ${fmt(s.fiber.min)} visées. Idée : flocons d'avoine le matin, un plat de légumineuses, ou de l'orge à la place du riz.` });
+  }
   if (hasData) {
     for (const r of s.goals) {
       if (r.count < r.min && IDEAS[r.id]) out.push({ kind: 'go', text: `${CATEGORIES[r.id].label} : ${fmt(r.count)} sur ${fmt(r.min)} visées. Idée : ${IDEAS[r.id]}.` });

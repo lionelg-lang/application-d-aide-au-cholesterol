@@ -79,6 +79,32 @@ export const PARSE = {
   },
 };
 
+/* ---------- 4 ter. Fibres solubles (compteur regroupé) ----------
+   Les fibres solubles (bêta-glucanes de l'avoine et de l'orge, fibres des
+   légumineuses, psyllium) sont un levier alimentaire reconnu de baisse du
+   LDL [ADMIS]. L'objectif hebdomadaire en portions est [INDICATIF].        */
+export const SOLUBLE_FIBER = {
+  label: 'Fibres solubles (avoine, orge, légumineuses, psyllium)',
+  cats: ['avoine_orge', 'legumineuses', 'psyllium'],
+  minPerWeek: 10,
+};
+
+/* ---------- 4 quater. Rapport pour le médecin ---------- */
+export const REPORT = {
+  WEEKS: 4,                   // nombre de semaines couvertes
+  // Catégories détaillées dans le rapport, dans cet ordre.
+  WATCH: ['viande_rouge', 'charcuterie', 'fromage', 'beurre_creme', 'friture', 'patisserie', 'plat_industriel', 'sucre', 'boisson_sucree', 'alcool'],
+  GOALS: ['legumes', 'fruits', 'poisson_gras', 'fruits_coque', 'cereales_completes'],
+  // Libellés courts du tableau (lisible sur un écran de téléphone).
+  SHORT: {
+    viande_rouge: 'Viande rouge', charcuterie: 'Charcuterie', fromage: 'Fromage', beurre_creme: 'Beurre, crème',
+    friture: 'Fritures, fast-food', patisserie: 'Pâtisseries, biscuits', plat_industriel: 'Plats préparés gras',
+    sucre: 'Sucreries', boisson_sucree: 'Boissons sucrées', alcool: 'Alcool', legumes: 'Légumes', fruits: 'Fruits',
+    poisson_gras: 'Poisson gras', fruits_coque: 'Fruits à coque', cereales_completes: 'Céréales complètes',
+    sat: 'Total graisses saturées', fiber: 'Fibres solubles',
+  },
+};
+
 /* ---------- 5. Profil : effets des réglages ---------- */
 export const PROFILE_RULES = {
   // Si tu indiques des triglycérides élevés (selon ton bilan), les seuils des

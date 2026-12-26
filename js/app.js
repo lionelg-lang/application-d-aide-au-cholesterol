@@ -5,7 +5,8 @@ import { LEVELS, LEVEL_ORDER, WINDOW_DAYS, FREQ, MEAL, PROFILE_RULES, TREATMENT 
 import { CATEGORIES } from './foods.js';
 import { HABITS } from './habits.js';
 import { store } from './storage.js';
-import { parseMeal, productToItem, evaluateMeal, weekSummary, suggestions, effectiveMax, searchFoods } from './engine.js';
+import { parseMeal, productToItem, evaluateMeal, weekSummary, suggestions, effectiveMax, searchFoods, swapHints } from './engine.js';
+import { doctorReport, sortedBilans, ldlTrend, luDate, lab } from './report.js';
 import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
 
 {
@@ -48,7 +49,44 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
     store.saveDraft(draft);
     renderScanned();
   });
-  $('meal-text').addEventListener('input', e => { draft.text = e.target.value; store.saveDraft(draft); });
+  $('meal-text').addEventListener('input', e => {
+    draft.text = e.target.value;
+    store.saveDraft(draft);
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(renderLiveHints, 350);
+  });
+
+  /* Remplacements proposés pendant la saisie (avant même d'évaluer). */
+  let hintTimer = null;
+  function renderLiveHints() {
+    const items = parseMeal(draft.text, store.words()).items;
+    const at = new Date($('meal-when').value || Date.now()).getTime();
+    const hints = items.length ? swapHints(evaluateMeal(items, store.entries(), store.profile(), at)) : [];
+    $('live-hints').innerHTML = hints.map(h => `<li class="${h.level === 'limiter' ? 'stop' : 'warn'}"><strong>${esc(h.label)}</strong> : ${esc(LEVELS[h.level].label.toLowerCase())}${h.treatment ? '' : ' cette semaine'}. Et si c'était : ${esc(h.swap.replace(/\.$/, ''))} ?</li>`).join('');
+  }
+
+  /* Favoris : un appui remplit le repas et l'enregistre (annulable). */
+  function renderFavorites() {
+    const favs = store.favorites();
+    $('favs-wrap').hidden = !favs.length;
+    $('favorites').innerHTML = favs.map(f => `<li><button type="button" class="fav" data-fav="${esc(f.id)}">${esc(f.name)}</button><button type="button" data-unfav="${esc(f.id)}" aria-label="Retirer le favori ${esc(f.name)}">✕</button></li>`).join('');
+  }
+  $('favorites').addEventListener('click', e => {
+    const id = e.target.dataset.fav, un = e.target.dataset.unfav;
+    if (un) {
+      if (e.target.dataset.armed) { store.removeFavorite(un); renderFavorites(); }
+      else { e.target.dataset.armed = '1'; e.target.textContent = 'Retirer ?'; }
+      return;
+    }
+    const f = store.favorites().find(x => x.id === id);
+    if (!f) return;
+    draft = { text: f.text, scanned: f.scanned || [] };
+    store.saveDraft(draft);
+    $('meal-text').value = f.text;
+    renderScanned();
+    $('meal-when').value = localInput(new Date());
+    evaluate('log');
+  });
 
   function defaultMealType(d = new Date()) {
     const h = d.getHours();
@@ -158,17 +196,38 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
       parts.push(`<div class="actions">
         <p><strong>Ajouté au journal.</strong> Il compte désormais dans ta semaine.</p>
         <button type="button" class="ghost" id="btn-undo">Annuler l'ajout</button>
+        ${favButton()}
       </div>`);
     } else if (ev.items.length) {
       parts.push(`<div class="actions">
         <button type="button" class="primary" id="btn-log">${unknown.length ? 'Je l\'ai mangé (sans les aliments non classés)' : 'Je l\'ai mangé : ajouter au journal'}</button>
         <p class="hint">${unknown.length ? 'Classe d\'abord les aliments inconnus pour qu\'ils comptent.' : 'Pas encore enregistré : sans cet ajout, ce repas ne compte pas pour la semaine.'}</p>
+        ${favButton()}
       </div>`);
     }
     $('result').innerHTML = `<div class="verdict">${parts.join('')}</div>`;
   }
 
+  /* Le repas évalué peut devenir un favori (texte + produits scannés). */
+  function currentMealSource() {
+    return lastEval.loggedId ? lastEval.saved.draft : draft;
+  }
+  function favButton() {
+    const src = currentMealSource();
+    if (!src.text && !src.scanned?.length) return '';
+    const exists = store.favorites().some(f => f.text === src.text && JSON.stringify(f.scanned || []) === JSON.stringify(src.scanned || []));
+    return exists ? '<p class="hint">Ce repas est dans tes favoris.</p>' : '<button type="button" class="ghost" id="btn-fav">Ajouter aux favoris</button>';
+  }
+
   $('result').addEventListener('click', e => {
+    if (e.target.id === 'btn-fav') {
+      const src = currentMealSource();
+      const name = (src.text || src.scanned.map(s => s.label).join(', ')).trim();
+      store.addFavorite({ name: name.length > 40 ? `${name.slice(0, 38)}…` : name, text: src.text || '', scanned: src.scanned || [], mealType: $('meal-type').value });
+      renderFavorites();
+      renderResult();
+      return;
+    }
     const learn = e.target.dataset.learn;
     if (learn !== undefined) {
       const u = lastEval.unknown[Number(learn)];
@@ -269,7 +328,7 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
     $('week-sat').innerHTML = `<div class="satbox"><div class="num" style="color:${satColor}">${num(s.sat)} / ${s.satBudget}</div>
       <p>portions riches en graisses saturées (viande rouge, charcuterie, fromage, beurre, fritures, pâtisseries…). Budget indicatif réglable.</p></div>`;
     $('week-limits').innerHTML = s.limits.filter(r => r.count > 0 || CATEGORIES[r.id].satRich).map(r => barHtml(r, 'limit')).join('') || '<p class="hint">Rien à signaler.</p>';
-    $('week-goals').innerHTML = s.goals.map(r => barHtml(r, 'goal')).join('');
+    $('week-goals').innerHTML = barHtml(s.fiber, 'goal') + s.goals.map(r => barHtml(r, 'goal')).join('');
 
     // Journal groupé par jour
     const byDay = new Map();
@@ -285,15 +344,46 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
         const L = LEVELS[ev.meal?.level || 'neutre'];
         return `<div class="entry"><span class="dot" style="background:${L.color}" title="${esc(L.label)}"></span>
           <div class="txt">${esc([...new Set(e.items.map(i => i.label))].join(', ') || e.text)}<small>${esc(e.mealType)} · ${fmtTime(e.ts)} · ${esc(L.label)}</small></div>
+          <button type="button" class="ghost small" data-redo="${esc(e.id)}">Refaire</button>
           <button type="button" class="ghost small" data-del="${esc(e.id)}">Supprimer</button></div>`;
       }).join('')}</div>`).join('') || '<p class="hint">Aucun repas noté pour l\'instant.</p>';
   }
 
   $('journal').addEventListener('click', e => {
+    const redo = e.target.dataset.redo;
+    if (redo) {
+      const en = store.entries().find(x => x.id === redo);
+      if (!en) return;
+      draft = { text: en.text || [...new Set(en.items.map(i => i.label))].join(', '), scanned: [] };
+      store.saveDraft(draft);
+      $('meal-text').value = draft.text;
+      $('meal-type').value = en.mealType || defaultMealType();
+      renderScanned();
+      $('meal-when').value = localInput(new Date());
+      location.hash = '#evaluer';
+      return;
+    }
     const id = e.target.dataset.del;
     if (!id) return;
     if (e.target.dataset.armed) { store.removeEntry(id); renderWeek(); }
     else { e.target.dataset.armed = '1'; e.target.textContent = 'Confirmer'; }
+  });
+
+  /* Rapport pour le médecin */
+  $('btn-report').addEventListener('click', () => {
+    const { text } = doctorReport(store.entries(), store.profile(), store.bilans());
+    $('report').textContent = text;
+    $('report-box').hidden = false;
+    $('report-msg').textContent = '';
+  });
+  $('btn-report-copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('report').textContent); $('report-msg').textContent = 'Rapport copié.'; }
+    catch { $('report-msg').textContent = 'Copie impossible ici : sélectionne le texte et copie-le à la main.'; }
+  });
+  $('btn-report-print').addEventListener('click', () => {
+    document.body.classList.add('print-report');
+    try { window.print(); } catch { $('report-msg').textContent = 'Impression indisponible ici.'; }
+    setTimeout(() => document.body.classList.remove('print-report'), 500);
   });
 
   $('btn-export').addEventListener('click', async () => {
@@ -366,6 +456,7 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
   const PF = { age: 'p-age', sex: 'p-sex', weightKg: 'p-weight', heightCm: 'p-height', treatment: 'p-treatment', cholType: 'p-choltype', ldl: 'p-ldl', ldlTarget: 'p-ldltarget', doctorNotes: 'p-notes' };
 
   function renderProfile() {
+    renderBilans();
     const p = store.profile();
     Object.entries(PF).forEach(([k, id]) => { $(id).value = p[k] ?? ''; });
     $('p-tg').checked = Boolean(p.tgHigh);
@@ -396,6 +487,35 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
       || (q.length >= 2 ? `<li>Aucun aliment trouvé. Écris-le dans Évaluer : l'app te proposera de le classer.</li>` : '');
   });
 
+  /* Bilans sanguins */
+  function renderBilans() {
+    const list = sortedBilans(store.bilans()).reverse();
+    const tr = ldlTrend(store.bilans());
+    $('bilans').innerHTML = (tr ? `<li><strong>LDL : ${lab(tr.from)} → ${lab(tr.to)} ${esc(tr.unit)}</strong>${tr.pct !== null ? ` (${tr.pct > 0 ? '+' : ''}${num(tr.pct)} % depuis le bilan précédent)` : ''}</li>` : '') +
+      list.map(b => `<li><strong>${esc(luDate(new Date(b.date + 'T12:00').getTime()))}</strong> · ${
+        [['LDL', b.ldl], ['HDL', b.hdl], ['TG', b.tg], ['Total', b.total]].filter(([, v]) => v).map(([k, v]) => `${k} ${esc(v)}`).join(' · ')} ${esc(b.unit || '')}
+        <button type="button" class="ghost small" data-bdel="${esc(b.id)}">Supprimer</button></li>`).join('');
+  }
+  $('bilan-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const date = $('b-date').value;
+    const vals = { ldl: $('b-ldl').value.trim(), hdl: $('b-hdl').value.trim(), tg: $('b-tg').value.trim(), total: $('b-total').value.trim() };
+    if (!date) { $('b-msg').textContent = 'Indique la date du bilan.'; return; }
+    if (date > dayKey(new Date())) { $('b-msg').textContent = 'La date est dans le futur.'; return; }
+    if (!Object.values(vals).some(Boolean)) { $('b-msg').textContent = 'Saisis au moins une valeur.'; return; }
+    if (Object.values(vals).some(v => v && !/^\d+([.,]\d+)?$/.test(v))) { $('b-msg').textContent = 'Les valeurs doivent être des nombres (ex. 1,30).'; return; }
+    store.addBilan({ date, unit: $('b-unit').value, ...vals });
+    ['b-ldl', 'b-hdl', 'b-tg', 'b-total'].forEach(id => { $(id).value = ''; });
+    $('b-msg').textContent = 'Bilan ajouté.';
+    renderBilans();
+  });
+  $('bilans').addEventListener('click', e => {
+    const id = e.target.dataset.bdel;
+    if (!id) return;
+    if (e.target.dataset.armed) { store.removeBilan(id); renderBilans(); }
+    else { e.target.dataset.armed = '1'; e.target.textContent = 'Confirmer'; }
+  });
+
   $('words').addEventListener('click', e => {
     const kw = e.target.dataset.word;
     if (kw) { store.removeWord(kw); renderProfile(); }
@@ -422,6 +542,8 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
   $('meal-when').value = localInput(new Date());
   $('meal-type').value = defaultMealType();
   renderScanned();
+  renderFavorites();
+  renderLiveHints();
   if (!store.accepted()) $('welcome').hidden = false;
   $('btn-accept').addEventListener('click', () => { store.accept(); $('welcome').hidden = true; });
   route();
