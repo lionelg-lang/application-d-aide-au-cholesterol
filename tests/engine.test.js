@@ -167,4 +167,15 @@ test('recherche dans les aliments reconnus', () => {
   assert.ok(searchFoods('brocolli').length > 0, 'faute tolérée');
 });
 
+test('flocons : seule l\'avoine ou l\'orge donne le bonus bêta-glucanes', () => {
+  const cats = t => parseMeal(t).items.map(i => i.cat);
+  assert.deepEqual(cats("flocon d'epautre"), ['cereales_completes'], 'faute comprise, pas d\'avoine');
+  assert.deepEqual(cats("flocons d'épeautre"), ['cereales_completes']);
+  assert.deepEqual(cats("flocons d'avoine"), ['avoine_orge']);
+  assert.deepEqual(cats("flocons d'orge"), ['avoine_orge']);
+  assert.deepEqual(cats('flocons de maïs'), ['cereales_raffinees']);
+  assert.deepEqual(cats("porridge d'épeautre"), ['cereales_completes']);
+  assert.deepEqual(cats('flocons'), ['cereales_completes'], 'flocons sans précision : pas de bonus avoine');
+});
+
 console.log(`\n${n} tests réussis.`);

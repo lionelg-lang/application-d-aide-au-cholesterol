@@ -107,6 +107,13 @@ function editDistance(a, b, max) {
   }
   return prev[b.length];
 }
+/* Deux mots assez proches pour être une faute de frappe (même initiale). */
+function closeEnough(t, k) {
+  if (t.length < PARSE.FUZZY_MIN_LENGTH || t[0] !== k[0]) return false;
+  const max = t.length >= PARSE.FUZZY_TWO_TYPOS_LENGTH ? 2 : 1;
+  return editDistance(t, k, max) <= max;
+}
+
 /* Tolérance : 1 faute dès 5 lettres, 2 fautes dès 9 lettres (PARSE dans config.js),
    jamais sur la première lettre. */
 function fuzzyFind(tok, dict) {
@@ -154,13 +161,19 @@ export function parseMeal(text, customWords = []) {
     for (const entry of dict) {
       const n = entry.toks.length;
       for (let i = 0; i + n <= toks.length; i++) {
-        let ok = true;
+        // Expression de plusieurs mots : une faute tolérée sur un seul mot
+        // ("flocon d'epautre" = "flocon d'épeautre").
+        let ok = true, typo = null;
         for (let j = 0; j < n; j++) {
-          if (used[i + j] || toks[i + j] !== entry.toks[j]) { ok = false; break; }
+          const t = toks[i + j];
+          if (used[i + j]) { ok = false; break; }
+          if (t === entry.toks[j]) continue;
+          if (n >= 2 && !typo && closeEnough(t, entry.toks[j])) { typo = t; continue; }
+          ok = false; break;
         }
         if (!ok) continue;
         for (let j = 0; j < n; j++) used[i + j] = true;
-        items.push(...entryItems(entry, portionsBefore(toks, i, used)));
+        items.push(...entryItems(entry, portionsBefore(toks, i, used), typo ? { typo } : {}));
         found++;
       }
     }
