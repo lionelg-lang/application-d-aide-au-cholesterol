@@ -332,6 +332,65 @@ const D = {
 };
 
 /* ---------------------------------------------------------------------
+   Qualificatifs : précisent le degré de transformation d'un aliment
+   ("flocons d'avoine instantanés", "céréales soufflées", "muesli
+   croustillant"). Ils s'appliquent aux aliments du même segment dont la
+   catégorie figure dans appliesTo.
+     words       : mots ou expressions déclencheurs
+     blockedBy   : expressions qui annulent le qualificatif ("sans sucre")
+     recat       : change de catégorie (ex. raffiné -> complet)
+     downgrade   : nombre de crans retirés au verdict
+     note        : explication affichée
+     reliability : fiabilité de la règle (voir config.js)
+   --------------------------------------------------------------------- */
+const CEREALES = ['avoine_orge', 'cereales_completes', 'cereales_raffinees'];
+export const MODIFIERS = {
+  complet: {
+    words: ['complet', 'complète', 'intégral', 'intégrale', 'au blé complet'],
+    recat: { cereales_raffinees: 'cereales_completes' },
+    note: 'Version complète : plus de fibres que la version raffinée.',
+    reliability: 'ADMIS',
+  },
+  gros: {
+    words: ['gros flocons', 'gros flocon', 'flocons entiers', 'flocons épais', 'épais', 'épaisse'],
+    appliesTo: CEREALES, downgrade: 0,
+    note: 'Gros flocons : les moins transformés, ils gardent leurs fibres et rassasient mieux. Bon choix.',
+    reliability: 'ADMIS',
+  },
+  fins: {
+    words: ['petits flocons', 'petit flocon', 'flocons fins', 'fin', 'fine'],
+    appliesTo: CEREALES, downgrade: 0,
+    note: 'Flocons fins : mêmes fibres que les gros, cuisson plus rapide et index glycémique un peu plus élevé.',
+    reliability: 'ADMIS',
+  },
+  instantane: {
+    words: ['instantané', 'instantanée', 'précuit', 'précuite', 'express', 'cuisson rapide', 'minute', 'en sachet'],
+    appliesTo: CEREALES, downgrade: 1,
+    note: 'Flocons instantanés ou précuits : plus transformés. Ils gardent leurs fibres, mais la transformation élève l\'index glycémique et pourrait réduire l\'effet des bêta-glucanes sur le cholestérol (données discutées). Préfère les gros flocons.',
+    reliability: 'INCERTAIN',
+  },
+  souffle: {
+    words: ['soufflé', 'soufflée', 'puffed'],
+    appliesTo: CEREALES, downgrade: 1,
+    note: 'Céréales soufflées : très transformées, index glycémique élevé, peu rassasiantes.',
+    reliability: 'ADMIS',
+  },
+  croustillant: {
+    words: ['croustillant', 'croustillante', 'crunchy', 'toasté', 'toastée', 'torréfié', 'torréfiée', 'craquant', 'craquante'],
+    appliesTo: CEREALES, downgrade: 1,
+    note: 'Version croustillante (granola, crunchy) : souvent cuite avec du sucre et des matières grasses, parfois de l\'huile de palme ou de coco. Scanne l\'étiquette pour un verdict précis.',
+    reliability: 'INDICATIF',
+  },
+  sucre: {
+    words: ['sucré', 'sucrée', 'aromatisé', 'aromatisée', 'caramélisé', 'caramélisée', 'enrobé', 'enrobée', 'fourré', 'fourrée', 'glacé au sucre'],
+    blockedBy: ['sans sucre', 'sans sucres ajoutés', 'non sucré', 'non sucrée'],
+    appliesTo: [...CEREALES, 'laitier_maigre', 'boisson_neutre'], downgrade: 1,
+    note: 'Version sucrée ou aromatisée : sucres ajoutés, défavorables aux triglycérides et au poids.',
+    reliability: 'ADMIS',
+  },
+};
+
+/* ---------------------------------------------------------------------
    Plats composés : un nom de plat -> plusieurs aliments évalués.
    Chaque composant est 'catégorie' (1 portion) ou ['catégorie', portions].
    Ce sont des compositions TYPIQUES : la recette réelle peut différer.

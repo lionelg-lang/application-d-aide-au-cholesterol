@@ -154,7 +154,7 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
         mealType: $('meal-type').value,
         text: draft.text,
         // On garde le strict nécessaire pour recalculer la fréquence.
-        items: all.map(it => ({ label: it.dish || it.label, cat: it.cat || null, portions: it.portions || 1, satRich: Boolean(it.satRich), source: it.source || 'texte' })),
+        items: all.map(it => ({ label: it.dish || it.label, cat: it.cat || null, portions: it.portions || 1, satRich: Boolean(it.satRich), source: it.source || 'texte', ...(it.mods ? { mods: it.mods } : {}) })),
       });
       draft = { text: '', scanned: [] };
       store.saveDraft(draft);

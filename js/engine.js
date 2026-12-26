@@ -11,7 +11,7 @@
    Tous les seuils viennent de config.js et foods.js.
    ===================================================================== */
 import { WINDOW_DAYS, LEVELS, LEVEL_ORDER, FREQ, MEAL, PARSE, PROFILE_RULES, SCAN } from './config.js';
-import { CATEGORIES, KEYWORDS, DISHES, OFF_CATEGORY_MAP } from './foods.js';
+import { CATEGORIES, KEYWORDS, DISHES, MODIFIERS, OFF_CATEGORY_MAP } from './foods.js';
 
 const DAY_MS = 86400000;
 
@@ -161,9 +161,19 @@ export function parseMeal(text, customWords = []) {
     const segStart = items.length;
     const toks = tokens(seg);
     const used = new Array(toks.length).fill(false);
+    const negated = new Array(toks.length).fill(false);
     let found = 0;
 
-    for (const entry of dict) {
+    // 1) mots-clés contenant "sans" ("compote sans sucre"), 2) négation :
+    // ce qui suit "sans" n'est pas mangé ("café sans sucre"), 3) le reste.
+    const SANS = tokens('sans')[0];
+    const ordered = [...dict.filter(e => e.toks.includes(SANS)), null, ...dict.filter(e => !e.toks.includes(SANS))];
+    for (const entry of ordered) {
+      if (entry === null) {
+        const k = toks.findIndex((t, i) => t === SANS && !used[i]);
+        if (k >= 0) for (let i = k; i < toks.length; i++) { used[i] = true; negated[i] = true; }
+        continue;
+      }
       const n = entry.toks.length;
       for (let i = 0; i + n <= toks.length; i++) {
         // Expression de plusieurs mots : une faute tolérée sur un seul mot
@@ -196,6 +206,7 @@ export function parseMeal(text, customWords = []) {
       found++;
     });
     dropFormWords(items, segStart);
+    applyModifiers(items, segStart, toks);
     const rest = toks.filter((t, i) => significant(i));
     // key : mots significatifs déjà normalisés (servent de mot-clé perso).
     // partial : le segment contenait aussi des aliments reconnus.
@@ -219,6 +230,25 @@ export function searchFoods(query, customWords = [], limit = 30) {
     kw: e.kw, kind: e.kind,
     parts: e.comps.map(c => ({ cat: c.cat, label: CATEGORIES[c.cat].label, level: CATEGORIES[c.cat].withinLimit, p: c.p })),
   }));
+}
+
+/* Qualificatifs (MODIFIERS dans foods.js) : repérés dans le segment,
+   ils changent la catégorie (recat) ou s'attachent aux aliments (mods). */
+const MOD_TOKENS = Object.fromEntries(Object.entries(MODIFIERS).map(([id, m]) => [id, {
+  words: m.words.map(w => tokens(w)), blockedBy: (m.blockedBy || []).map(w => tokens(w)),
+}]));
+const hasPhrase = (toks, phrase) => toks.some((_, i) => phrase.every((p, j) => toks[i + j] === p));
+function applyModifiers(items, start, toks) {
+  const present = Object.keys(MODIFIERS).filter(id =>
+    MOD_TOKENS[id].words.some(w => hasPhrase(toks, w)) && !MOD_TOKENS[id].blockedBy.some(w => hasPhrase(toks, w)));
+  if (!present.length) return;
+  for (const it of items.slice(start)) {
+    for (const id of present) {
+      const m = MODIFIERS[id];
+      if (m.recat && m.recat[it.cat]) { it.cat = m.recat[it.cat]; it.mods = [...(it.mods || []), id]; }
+      else if (m.appliesTo && m.appliesTo.includes(it.cat)) it.mods = [...(it.mods || []), id];
+    }
+  }
 }
 
 /* Retire "flocons" / "farine" seuls quand le segment nomme aussi l'aliment. */
@@ -431,6 +461,14 @@ export function evaluateMeal(items, entries, profile = {}, at = Date.now(), excl
     }
 
     // Composition du produit scanné (huile de palme, trans...).
+    // Qualificatifs : instantané, soufflé, sucré... (MODIFIERS dans foods.js)
+    for (const id of it.mods || []) {
+      const m = MODIFIERS[id];
+      if (!m) continue;
+      if (m.downgrade) level = downgrade(level, m.downgrade);
+      if (m.note) lines.push(`${m.note}${m.reliability === 'INCERTAIN' ? ' (sujet incertain)' : ''}${m.downgrade ? ` Un cran de moins.` : ''}`);
+    }
+
     if (it.nutriPenalty) {
       level = downgrade(level, it.nutriPenalty);
       lines.push(`Composition défavorable : ${it.nutriPenalty > 1 ? `${it.nutriPenalty} crans` : 'un cran'} de moins.`);

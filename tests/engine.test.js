@@ -197,4 +197,25 @@ test('flocons de X jugés comme X, sans double comptage', () => {
   assert.equal(parseMeal('flocons 5 céréales').items[0].portions, 1, '5 céréales n\'est pas une quantité');
 });
 
+test('degré de transformation des flocons et céréales', () => {
+  const lvl = t => evaluateMeal(parseMeal(t).items, [], {}, NOW).items.map(i => i.level);
+  assert.deepEqual(lvl("gros flocons d'avoine"), ['excellent']);
+  assert.deepEqual(lvl("flocons d'avoine instantanés"), ['bon']);
+  assert.deepEqual(lvl("flocons d'avoine sucrés"), ['bon']);
+  assert.deepEqual(lvl("flocons d'avoine sans sucre"), ['excellent'], 'sans sucre annule sucré');
+  assert.deepEqual(lvl('riz soufflé'), ['occasionnel']);
+  assert.deepEqual(lvl("muesli croustillant"), ['bon']);
+  assert.deepEqual(lvl('semoule complète'), ['bon'], 'complet : raffiné -> complet');
+  assert.equal(parseMeal('couscous complet').items[0].cat, 'cereales_completes');
+  assert.deepEqual(lvl('saumon fumé'), ['excellent'], 'fumé ne touche pas le poisson');
+});
+
+test('négation : « sans sucre » n\'ajoute pas de sucre', () => {
+  assert.deepEqual(parseMeal('café sans sucre').items.map(i => i.cat), ['boisson_neutre']);
+  assert.deepEqual(parseMeal('yaourt nature sans sucre').items.map(i => i.cat), ['laitier_maigre']);
+  assert.deepEqual(parseMeal('compote sans sucre').items.map(i => i.cat), ['fruits']);
+  assert.deepEqual(parseMeal('salade sans vinaigrette').items.map(i => i.cat), ['legumes']);
+  assert.equal(parseMeal('pain sans gluten').unknown.length, 0);
+});
+
 console.log(`\n${n} tests réussis.`);
