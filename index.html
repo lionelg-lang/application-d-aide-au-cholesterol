@@ -9,8 +9,6 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -29,6 +27,7 @@
 <main>
   <!-- ============ 1. ÉVALUER ============ -->
   <section id="v-evaluer" class="view">
+    <div id="reminders"></div>
     <form id="meal-form" autocomplete="off">
       <label for="meal-text" class="big">Qu'est-ce que tu manges ?</label>
       <textarea id="meal-text" rows="3" placeholder="ex. saumon, riz complet et brocolis"></textarea>
@@ -51,7 +50,11 @@
           <input type="datetime-local" id="meal-when">
         </label>
       </div>
-      <button type="submit" class="primary">Évaluer</button>
+      <div class="row two">
+        <button type="submit" name="act" value="log" class="primary" id="btn-eat">Je l'ai mangé</button>
+        <button type="submit" name="act" value="test" class="ghost" id="btn-test">Juste tester</button>
+      </div>
+      <p class="hint">« Je l'ai mangé » évalue et enregistre le repas. « Juste tester » évalue sans enregistrer.</p>
     </form>
 
     <div id="result" aria-live="polite"></div>

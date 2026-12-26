@@ -28,6 +28,7 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
     const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'evaluer';
     VIEWS.forEach(id => { $(`v-${id}`).hidden = id !== v; });
     document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
+    if (v === 'evaluer') renderReminders();
     if (v === 'semaine') renderWeek();
     if (v === 'habitudes') renderHabits();
     if (v === 'profil') renderProfile();
@@ -54,7 +55,8 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
     return h < 10 ? 'Petit-déjeuner' : h < 15 ? 'Déjeuner' : h < 18 ? 'Collation' : 'Dîner';
   }
 
-  function evaluate() {
+  /* mode 'log' : évalue et enregistre ; 'test' : évalue seulement. */
+  function evaluate(mode = 'test') {
     const { items, unknown } = parseMeal(draft.text, store.words());
     const all = [...items, ...draft.scanned];
     if (!all.length && !unknown.length) {
@@ -62,9 +64,34 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
       return;
     }
     const at = new Date($('meal-when').value || Date.now()).getTime();
+    if (at > Date.now() + 5 * 60000) {
+      $('result').innerHTML = '<p class="msg err">La date du repas est dans le futur : corrige le champ « Quand ».</p>';
+      return;
+    }
     const ev = all.length ? evaluateMeal(all, store.entries(), store.profile(), at) : { items: [], meal: null };
-    lastEval = { ev, all, at, unknown };
+    lastEval = { ev, all, at, unknown, mode, loggedId: null, saved: null };
+    // Enregistrement direct seulement si tout est reconnu : sinon on laisse
+    // d'abord classer les aliments inconnus.
+    if (mode === 'log' && all.length && !unknown.length) logMeal();
     renderResult();
+  }
+
+  function logMeal() {
+    const { all, at } = lastEval;
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    store.addEntry({
+      id, ts: at, mealType: $('meal-type').value, text: draft.text,
+      // On garde le strict nécessaire pour recalculer la fréquence.
+      items: all.map(it => ({ label: it.dish || it.label, cat: it.cat || null, portions: it.portions || 1, satRich: Boolean(it.satRich), source: it.source || 'texte', ...(it.mods ? { mods: it.mods } : {}) })),
+    });
+    lastEval.loggedId = id;
+    lastEval.saved = { draft, when: $('meal-when').value };
+    draft = { text: '', scanned: [] };
+    store.saveDraft(draft);
+    $('meal-text').value = '';
+    renderScanned();
+    $('meal-when').value = localInput(new Date());
+    renderReminders();
   }
 
   /* Liste des catégories, regroupées par niveau puis par ordre alphabétique. */
@@ -127,10 +154,15 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
       </div>`).join(''));
     }
 
-    if (ev.items.length) {
+    if (lastEval.loggedId) {
       parts.push(`<div class="actions">
-        <button type="button" class="primary" id="btn-log">Je l'ai mangé : ajouter au journal</button>
-        <p class="hint">Sans cet ajout, l'évaluation n'est pas enregistrée et ne compte pas pour la semaine.</p>
+        <p><strong>Ajouté au journal.</strong> Il compte désormais dans ta semaine.</p>
+        <button type="button" class="ghost" id="btn-undo">Annuler l'ajout</button>
+      </div>`);
+    } else if (ev.items.length) {
+      parts.push(`<div class="actions">
+        <button type="button" class="primary" id="btn-log">${unknown.length ? 'Je l\'ai mangé (sans les aliments non classés)' : 'Je l\'ai mangé : ajouter au journal'}</button>
+        <p class="hint">${unknown.length ? 'Classe d\'abord les aliments inconnus pour qu\'ils comptent.' : 'Pas encore enregistré : sans cet ajout, ce repas ne compte pas pour la semaine.'}</p>
       </div>`);
     }
     $('result').innerHTML = `<div class="verdict">${parts.join('')}</div>`;
@@ -146,26 +178,42 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
       evaluate();
       return;
     }
-    if (e.target.id === 'btn-log') {
-      const { all, at } = lastEval;
-      store.addEntry({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        ts: at,
-        mealType: $('meal-type').value,
-        text: draft.text,
-        // On garde le strict nécessaire pour recalculer la fréquence.
-        items: all.map(it => ({ label: it.dish || it.label, cat: it.cat || null, portions: it.portions || 1, satRich: Boolean(it.satRich), source: it.source || 'texte', ...(it.mods ? { mods: it.mods } : {}) })),
-      });
-      draft = { text: '', scanned: [] };
+    if (e.target.id === 'btn-log') { logMeal(); renderResult(); return; }
+    if (e.target.id === 'btn-undo') {
+      store.removeEntry(lastEval.loggedId);
+      draft = lastEval.saved.draft;
       store.saveDraft(draft);
-      $('meal-text').value = '';
+      $('meal-text').value = draft.text || '';
+      $('meal-when').value = lastEval.saved.when;
       renderScanned();
-      $('meal-when').value = localInput(new Date());
-      $('result').innerHTML = '<p class="msg">Ajouté au journal. Il compte désormais dans ta semaine.</p>';
+      lastEval.loggedId = null;
+      renderResult();
+      renderReminders();
     }
   });
 
-  $('meal-form').addEventListener('submit', e => { e.preventDefault(); evaluate(); });
+  $('meal-form').addEventListener('submit', e => {
+    e.preventDefault();
+    evaluate(e.submitter?.value === 'test' ? 'test' : 'log');
+  });
+  // Dates futures : refusées par evaluate() (pas d'attribut max, qui se
+  // périmerait si l'app reste ouverte des heures et bloquerait l'envoi).
+
+  /* Rappels : repas non notés, sauvegarde ancienne. */
+  function renderReminders() {
+    const entries = store.entries();
+    const out = [];
+    if (entries.length) {
+      const hours = (Date.now() - entries[0].ts) / 3600000;
+      if (hours > 24) out.push(`<div class="reminder" role="status">Rien noté depuis ${Math.floor(hours / 24)} jour${hours >= 48 ? 's' : ''}. Un repas oublié rend les verdicts plus indulgents.</div>`);
+      const last = store.lastExport();
+      const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
+      if (entries.length >= 3 && (days === null || days >= 7)) {
+        out.push(`<div class="reminder" role="status"><span>Dernière sauvegarde : ${days === null ? 'jamais' : `il y a ${days} jours`}. Tes repas ne sont que sur ce téléphone.</span><a href="#semaine">Sauvegarder</a></div>`);
+      }
+    }
+    $('reminders').innerHTML = out.join('');
+  }
 
   /* ---------------- Scan ---------------- */
   let stopScan = null;
@@ -207,7 +255,7 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
     const pct = Math.min(100, (r.count / scaleMax) * 100);
     const markPct = ref ? (ref / scaleMax) * 100 : null;
     let color = '#1b7a43';
-    if (kind === 'limit') color = r.count > (r.max ?? Infinity) ? LEVELS.limiter.color : r.count === r.max ? LEVELS.occasionnel.color : '#4f9a3c';
+    if (kind === 'limit') color = r.count > (r.max ?? Infinity) ? LEVELS.limiter.color : r.count === r.max ? LEVELS.occasionnel.color : '#3d7d2f';
     if (kind === 'goal') color = r.count >= r.min ? '#1b7a43' : LEVELS.occasionnel.color;
     const txt = kind === 'goal' ? `${num(r.count)} / ${num(r.min)} visées` : r.max !== null ? `${num(r.count)} / ${num(r.max)} max` : num(r.count);
     return `<div class="bar"><span>${esc(r.label)}</span><span>${txt}</span>
@@ -259,12 +307,19 @@ import { startScan, fetchProduct, cameraAvailable } from './scanner.js';
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     } catch {}
+    store.markExported();
+    renderReminders();
     $('io-msg').textContent = ok ? 'Données copiées (et téléchargées si ton navigateur le permet).' : 'Téléchargement lancé si ton navigateur le permet.';
   });
   $('file-import').addEventListener('change', async e => {
     const f = e.target.files?.[0];
     if (!f) return;
-    try { store.importAll(await f.text()); $('io-msg').textContent = 'Import réussi.'; renderWeek(); }
+    try {
+      const r = store.importAll(await f.text());
+      $('io-msg').textContent = `Import réussi : ${r.kept} repas repris${r.rejected ? `, ${r.rejected} écarté${r.rejected > 1 ? 's' : ''} car mal formé${r.rejected > 1 ? 's' : ''}` : ''}.`;
+      renderWeek();
+      renderReminders();
+    }
     catch (err) { $('io-msg').textContent = `Import impossible : ${err.message}`; }
     e.target.value = '';
   });

@@ -19,6 +19,7 @@ Application web mobile (PWA) qui évalue tes repas selon leur effet sur le chole
 | `js/app.js` | Interface |
 | `sw.js`, `manifest.webmanifest`, `icon.svg` | Installation sur l'écran d'accueil, hors ligne |
 | `tests/engine.test.js` | Tests du moteur |
+| `vendor/` | Police Lexend (licence OFL) et bibliothèque ZXing (licence MIT), hébergées localement |
 
 ## Lancer
 
@@ -48,6 +49,11 @@ Après modification d'un fichier, change `VERSION` dans `sw.js` (ex. `chol-v2`) 
 
 ## Scan
 - Android/Chrome : lecteur natif du navigateur.
-- iPhone : la bibliothèque libre ZXing est chargée depuis cdn.jsdelivr.net au premier scan.
+- iPhone : bibliothèque libre ZXing 0.21.3 (licence MIT), hébergée dans `vendor/zxing/`.
 - Sinon : tape le code-barres à la main.
 - Données produit : Open Food Facts (base collaborative, fiches parfois incomplètes ou erronées).
+
+## Confidentialité
+- Journal et profil restent sur ton téléphone (stockage du navigateur). Pense à exporter (onglet Semaine) : l'app te le rappelle chaque semaine.
+- Aucune police ni bibliothèque n'est chargée depuis un site tiers.
+- Seul le scan contacte Open Food Facts, avec le code-barres du produit.

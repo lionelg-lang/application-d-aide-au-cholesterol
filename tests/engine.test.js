@@ -15,7 +15,7 @@ test('lecture du texte libre, pluriels, quantités, mots composés', () => {
   assert.deepEqual(items.map(i => i.cat).sort(), ['cereales_completes', 'oeufs', 'pamplemousse']);
   assert.equal(items.find(i => i.cat === 'oeufs').portions, 2);
   assert.equal(unknown.length, 0);
-  assert.equal(parseMeal('200 g de saumon').items[0].portions, 1, '200 g = une portion, pas 200');
+  assert.equal(parseMeal('200 g de saumon').items[0].portions, 1.5, '200 g = 1,5 portion de 150 g, pas 200');
   assert.deepEqual(parseMeal('pâtes au pâté').items.map(i => i.cat).sort(), ['cereales_raffinees', 'charcuterie']);
 });
 
@@ -68,7 +68,7 @@ test('verdict du repas : moyenne plafonnée par le pire aliment', () => {
   const hist = [entry(1, [{ cat: 'charcuterie', portions: 1 }])]; // charcuterie hors seuil -> limiter (-2)
   const r = evaluateMeal(items, hist, {}, NOW);
   assert.equal(r.items[2].level, 'limiter');
-  assert.equal(r.meal.level, 'neutre'); // moyenne 0,67 -> 1, plafond -2 + 2 = 0
+  assert.equal(r.meal.level, 'occasionnel'); // moyenne 0,67 -> 1, plafond -2 + 1 = -1
 });
 
 test('pamplemousse : alerte traitement et repas entier à limiter', () => {
@@ -216,6 +216,67 @@ test('négation : « sans sucre » n\'ajoute pas de sucre', () => {
   assert.deepEqual(parseMeal('compote sans sucre').items.map(i => i.cat), ['fruits']);
   assert.deepEqual(parseMeal('salade sans vinaigrette').items.map(i => i.cat), ['legumes']);
   assert.equal(parseMeal('pain sans gluten').unknown.length, 0);
+});
+
+/* ===== Red-teaming, priorité 1 : chaque test reproduit une faille trouvée ===== */
+const mealLevel = (t, hist = [], prof = {}) => evaluateMeal(parseMeal(t).items, hist, prof, NOW).meal.level;
+
+test('C1 alertes traitement : variantes reconnues, pas de faux "foie"', () => {
+  for (const t of ['levure riz rouge', 'complément de levure rouge', 'red yeast rice', 'monacolines', 'millepertuis']) {
+    const it = parseMeal(t).items;
+    assert.ok(it.some(i => ['levure_riz_rouge', 'millepertuis'].includes(i.cat)), t);
+    assert.equal(mealLevel(t), 'limiter', t);
+  }
+  assert.deepEqual(parseMeal('huile de foie de morue').items.map(i => i.cat), ['complement_omega3']);
+  assert.deepEqual(parseMeal('riz rouge de camargue').items.map(i => i.cat), ['cereales_completes']);
+  assert.deepEqual(parseMeal('psyllium').items.map(i => i.cat), ['psyllium']);
+});
+
+test('C2 négations : « pas de », « ni », « zéro », « aucun »', () => {
+  assert.equal(parseMeal('pas de dessert').items.length, 0);
+  assert.deepEqual(parseMeal('salade, pas de fromage').items.map(i => i.cat), ['legumes']);
+  assert.deepEqual(parseMeal('légumes vapeur ni beurre ni crème').items.map(i => i.cat), ['legumes']);
+  assert.equal(parseMeal('zéro sucre').items.length, 0);
+  assert.deepEqual(parseMeal('coca zéro').items.map(i => i.cat), ['boisson_neutre'], 'mot-clé contenant zéro');
+  assert.equal(parseMeal('aucun dessert').items.length, 0);
+});
+
+test('C3 eau, café, condiments ne gonflent plus le verdict', () => {
+  assert.equal(mealLevel('steak frites, eau, café, sel, poivre, moutarde'), mealLevel('steak frites'));
+  assert.equal(mealLevel('saucisson, tomate, radis, concombre, carotte'), 'neutre');
+  assert.equal(mealLevel('eau'), 'bon', 'un repas fait seulement d\'eau reste évaluable');
+  assert.equal(mealLevel('saumon, brocoli, sel'), 'excellent', 'le sel ne plafonne pas un bon repas');
+});
+
+test('M1 quantités : grammes, double, gros, un peu', () => {
+  const p = t => parseMeal(t).items.map(i => i.portions);
+  assert.deepEqual(p('300 g de steak'), [2]);
+  assert.deepEqual(p('300g de steak'), [2], 'unité collée');
+  assert.deepEqual(p('90 g de fromage'), [3]);
+  assert.deepEqual(p('double cheeseburger'), [2, 2, 2]);
+  assert.deepEqual(p('une grosse entrecôte'), [1.5]);
+  assert.deepEqual(p('un peu de fromage'), [0.5]);
+  assert.deepEqual(p('petits flocons d\'avoine'), [1], 'petits flocons : une forme, pas une taille');
+  assert.deepEqual(p('petit pain'), [1], 'mot-clé composé');
+  assert.deepEqual(p('25 cl de vin'), [1], 'volumes : une portion');
+});
+
+test('M4 pas de fausse correction sur les mots dérivés', () => {
+  for (const t of ['fromager', 'charcutier', 'boulanger', 'poissonnier']) assert.equal(parseMeal(t).items.length, 0, t);
+  assert.ok(parseMeal('brocolli').items.length === 1, 'les vraies fautes restent corrigées');
+});
+
+test('M3 scan : la composition abaisse le verdict de la catégorie', () => {
+  const lv = prod => evaluateMeal([productToItem(prod)], [], {}, NOW).items[0].level;
+  assert.equal(lv({ product_name: 'Yaourt grec', categories_tags: ['en:yogurts'], nutriments: { 'saturated-fat_100g': 6.5 } }), 'occasionnel');
+  assert.equal(lv({ product_name: 'Yaourt entier', categories_tags: ['en:yogurts'], nutriments: { 'saturated-fat_100g': 2.4 } }), 'neutre');
+  assert.equal(lv({ product_name: 'Yaourt 0%', categories_tags: ['en:yogurts'], nutriments: { 'saturated-fat_100g': 0.1 } }), 'bon');
+  assert.equal(lv({ product_name: 'Comté', categories_tags: ['en:cheeses'], nutriments: { 'saturated-fat_100g': 20 } }), 'occasionnel', 'fromage : la fréquence décide');
+});
+
+test('m7 triglycérides : une pâtisserie reste occasionnelle', () => {
+  assert.equal(mealLevel('croissant', [], { tgHigh: true }), 'occasionnel');
+  assert.equal(mealLevel('vin', [{ id: 'a', ts: NOW - DAY, items: [{ cat: 'alcool', portions: 1 }] }], { tgHigh: true }), 'limiter');
 });
 
 console.log(`\n${n} tests réussis.`);

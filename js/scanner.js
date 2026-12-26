@@ -2,12 +2,13 @@
    scanner.js : lecture de code-barres + fiche produit Open Food Facts.
    - Android / Chrome : API native BarcodeDetector (aucune bibliothèque).
    - iPhone / Safari (pas de BarcodeDetector) : chargement à la demande
-     de la bibliothèque libre ZXing depuis un CDN, uniquement à ce moment.
+     de la bibliothèque libre ZXing 0.21.3 (licence MIT), hébergée dans
+     vendor/zxing/ : aucun code n'est chargé depuis un site tiers.
    La caméra exige une page servie en HTTPS (voir README).
    ===================================================================== */
 import { SCAN } from './config.js';
 
-const ZXING_URL = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+const ZXING_URL = new URL('../vendor/zxing/zxing.min.js', import.meta.url).href;
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
 
 export const cameraAvailable = () => Boolean(navigator.mediaDevices?.getUserMedia);
@@ -63,7 +64,7 @@ function loadScript(src) {
     if (window.ZXing) return resolve();
     const s = document.createElement('script');
     s.src = src; s.onload = resolve;
-    s.onerror = () => reject(new Error('Impossible de charger le lecteur de code-barres (connexion ?).'));
+    s.onerror = () => reject(new Error('Impossible de charger le lecteur de code-barres.'));
     document.head.appendChild(s);
   });
 }

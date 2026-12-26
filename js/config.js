@@ -20,9 +20,9 @@ export const HISTORY_KEEP_DAYS = 90;   // durée de conservation du journal sur 
 // et couleurs si tu veux, l'ordre et les scores doivent rester cohérents.
 export const LEVELS = {
   excellent:   { score:  2, label: 'Excellent choix',                 short: 'Excellent',  color: '#1b7a43' },
-  bon:         { score:  1, label: 'Bon choix',                       short: 'Bon',        color: '#4f9a3c' },
+  bon:         { score:  1, label: 'Bon choix',                       short: 'Bon',        color: '#3d7d2f' },
   neutre:      { score:  0, label: 'Neutre',                          short: 'Neutre',     color: '#6b7280' },
-  occasionnel: { score: -1, label: 'Acceptable occasionnellement',    short: 'Occasionnel',color: '#c27c0e' },
+  occasionnel: { score: -1, label: 'Acceptable occasionnellement',    short: 'Occasionnel',color: '#a35f00' },
   limiter:     { score: -2, label: 'À limiter',                       short: 'À limiter',  color: '#c0352b' },
 };
 export const LEVEL_ORDER = ['limiter', 'occasionnel', 'neutre', 'bon', 'excellent'];
@@ -46,10 +46,13 @@ export const FREQ = {
    Verdict du repas = moyenne des scores des aliments (pondérée par les portions),
    arrondie au niveau le plus proche, MAIS plafonnée : le repas ne peut pas être
    meilleur que (score du pire aliment + MEAL_CAP_GAP).
-   Exemple : salade (excellent, +2) + charcuterie hors limite (-2)
-   -> moyenne 0, plafond -2 + 2 = 0 -> "Neutre", et non "Bon".               */
+   Les catégories avec mealWeight: 0 (eau, café, thé, condiments) ne
+   comptent ni dans la moyenne ni dans le plafond : ajouter un verre d'eau
+   ne doit pas améliorer un repas.
+   Exemple : saucisson (occasionnel, -1) + 4 crudités (excellent, +2)
+   -> moyenne 1,4, plafond -1 + 1 = 0 -> "Neutre", et non "Bon".            */
 export const MEAL = {
-  MEAL_CAP_GAP: 2,
+  MEAL_CAP_GAP: 1,            // [INDICATIF] écart maximal au-dessus du pire aliment
   // Un aliment en conflit avec ton traitement (pamplemousse, levure de riz
   // rouge) fait passer tout le repas en "À limiter".
   TREATMENT_ALERT_FORCES_LIMITER: true,
@@ -60,13 +63,28 @@ export const PARSE = {
   MAX_PORTIONS_PER_ITEM: 5,   // "12 biscuits" compte pour 5 portions au plus
   FUZZY_MIN_LENGTH: 5,        // fautes de frappe tolérées à partir de 5 lettres (1 faute)
   FUZZY_TWO_TYPOS_LENGTH: 9,  // 2 fautes tolérées à partir de 9 lettres
+  // Multiplicateurs de taille lus juste avant l'aliment. [INDICATIF]
+  SIZE_WORDS: { double: 2, triple: 3, gros: 1.5, grosse: 1.5, grand: 1.5, grande: 1.5, copieux: 1.5, copieuse: 1.5,
+    énorme: 2, beaucoup: 1.5, petit: 0.5, petite: 0.5, mini: 0.5, peu: 0.5 },
+  // Poids d'une portion de référence (g), pour convertir "300 g de steak".
+  // [INDICATIF] ordres de grandeur courants, aliment cuit et prêt à manger.
+  REF_PORTION_G: {
+    default: 150, plat: 300,
+    viande_rouge: 150, volaille: 150, poisson_gras: 150, poisson_maigre: 150, fruits_mer: 150,
+    charcuterie: 50, charcuterie_maigre: 50, fromage: 30, beurre_creme: 15, oeufs: 60,
+    huile_insaturee: 10, huile_indeterminee: 10, huile_tropicale: 10, matiere_grasse_vegetale: 10,
+    fruits_coque: 30, avoine_orge: 40, chocolat_noir: 20, chocolat_lait: 20, patisserie: 70, sucre: 50,
+    sauce: 30, condiment: 10, laitier_maigre: 125, pommes_de_terre: 200, friture: 150, plat_industriel: 300,
+    cereales_completes: 150, cereales_raffinees: 150, legumes: 150, fruits: 150, legumineuses: 150,
+  },
 };
 
 /* ---------- 5. Profil : effets des réglages ---------- */
 export const PROFILE_RULES = {
   // Si tu indiques des triglycérides élevés (selon ton bilan), les seuils des
   // catégories marquées tgSensitive (sucres, boissons sucrées, alcool) sont
-  // multipliés par ce facteur (arrondi inférieur, minimum 0).
+  // multipliés par ce facteur (arrondi inférieur, minimum 1 si le seuil
+  // d'origine est d'au moins 1 : une seule pâtisserie reste "occasionnelle").
   TG_FACTOR: 0.5,             // [INDICATIF]
 };
 

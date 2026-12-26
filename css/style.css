@@ -1,4 +1,8 @@
 /* Mon assiette cholestérol : styles mobiles, thème clair et sombre */
+
+/* Police hébergée dans le dépôt (aucun appel à Google). Lexend, licence
+   SIL OFL 1.1 : vendor/fonts/OFL.txt. Fichier variable 100 à 900. */
+@font-face{font-family:Lexend;font-style:normal;font-weight:100 900;font-display:swap;src:url(../vendor/fonts/lexend-latin.woff2) format('woff2')}
 :root{
   color-scheme:light dark;
   --bg:light-dark(#ffffff,#0f1713);
@@ -87,6 +91,11 @@ button,.filebtn{font:inherit;font-size:16px;min-height:44px;border-radius:12px;p
 .unknown select{flex:1 1 160px}
 .actions{padding:14px 18px;border-top:1px solid var(--line);display:grid;gap:8px}
 
+/* Boutons côte à côte et rappels */
+.row.two > button{flex:1 1 140px;width:auto}
+.reminder{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:var(--warn);color:var(--warn-ink);border-radius:12px;padding:10px 12px;margin:0 0 10px;font-size:14px}
+.reminder a{font-weight:700;color:inherit}
+
 /* Résultats de la recherche d'aliments */
 .results{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}
 .results li{padding:10px 12px;border:1px solid var(--line);border-radius:12px;font-size:15px;line-height:1.8}
@@ -113,7 +122,7 @@ button,.filebtn{font:inherit;font-size:16px;min-height:44px;border-radius:12px;p
 .tips,.habits{list-style:none;padding:0;margin:0;display:grid;gap:8px}
 .tips li{padding:12px 14px;border-radius:12px;background:var(--card);border-left:5px solid var(--mute);font-size:15px}
 .tips li.stop{border-left-color:var(--bad)}
-.tips li.warn{border-left-color:#c27c0e}
+.tips li.warn{border-left-color:#a35f00}
 .tips li.go{border-left-color:#1b7a43}
 .habits li{border:1px solid var(--line);border-radius:14px;padding:12px 14px}
 .habits label{display:flex;gap:12px;align-items:flex-start;font-weight:500}

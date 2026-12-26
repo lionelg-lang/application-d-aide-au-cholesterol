@@ -27,6 +27,7 @@ export function tokens(text) {
     .toLowerCase()
     .replace(/œ/g, 'oe').replace(/æ/g, 'ae')
     .replace(/[’'`]/g, ' ')
+    .replace(/(\d)(\p{L})/gu, '$1 $2')      // "300g" -> "300 g"
     .replace(/[^\p{L}\p{N}%]+/gu, ' ')
     .trim()
     .split(/\s+/)
@@ -48,6 +49,7 @@ const STOP = new Set(tokens(
   'grillé grillée rôti rôtie vapeur four cuit cuite cru crue frais fraîche nature poêlé poêlée sauté sautée mijoté mijotée braisé braisée ' +
   'bouilli bouillie bio léger légère tranché tranchée émincé émincée chaud chaude froid froide tiède entier entière moitié reste restes ' +
   'gros grosse fin fine bon bonne petit-déjeuner brunch apéritif dessert entrée accompagnement garniture façon style recette menu ' +
+  'complément gélule capsule comprimé ampoule cure rose ' +
   'complet complète mondé mondée instantané instantanée ' +
   'salé salée sucré sucrée mariné marinée vanille vanillé râpé râpée flambé flambée fumé fumée farci farcie gratiné gratinée caramélisé ' +
   'bleu saignant point ton ta tes son sa ses notre votre leur ' +
@@ -58,6 +60,9 @@ const NUM_WORDS = Object.fromEntries(
   Object.entries({ un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, demi: 0.5 })
     .map(([w, n]) => [tokens(w)[0], n])
 );
+/* Mots de négation : ce qui suit dans le segment n'est pas compté. */
+const NEGATIONS = new Set(tokens('sans pas ni zéro aucun aucune'));
+
 /* Mots de forme : "flocons de X", "farine de X" sont jugés comme X.
    Le mot de forme seul ("des flocons") garde sa propre catégorie.        */
 const FORM_WORDS = new Set(tokens('flocon farine'));
@@ -112,8 +117,11 @@ function editDistance(a, b, max) {
   return prev[b.length];
 }
 /* Deux mots assez proches pour être une faute de frappe (même initiale). */
+/* Mots dérivés (métiers, lieux) : "fromager" n'est pas une faute pour "fromage". */
+const DERIVED = /(ier|iere|eur|euse|erie|er)$/;
+const derivedWord = (t, k) => { const m = t.match(DERIVED); return Boolean(m) && !k.endsWith(m[1]); };
 function closeEnough(t, k) {
-  if (t.length < PARSE.FUZZY_MIN_LENGTH || t[0] !== k[0]) return false;
+  if (t.length < PARSE.FUZZY_MIN_LENGTH || t[0] !== k[0] || derivedWord(t, k)) return false;
   const max = t.length >= PARSE.FUZZY_TWO_TYPOS_LENGTH ? 2 : 1;
   return editDistance(t, k, max) <= max;
 }
@@ -127,7 +135,7 @@ function fuzzyFind(tok, dict) {
   for (const e of dict) {
     // Un seul mot, longueur proche, même première lettre (les fautes portent
     // rarement sur l'initiale : "verrine" ne devient pas "terrine").
-    if (e.toks.length !== 1 || e.toks[0][0] !== tok[0] || Math.abs(e.toks[0].length - tok.length) > max) continue;
+    if (e.toks.length !== 1 || e.toks[0][0] !== tok[0] || Math.abs(e.toks[0].length - tok.length) > max || derivedWord(tok, e.toks[0])) continue;
     const d = editDistance(tok, e.toks[0], max);
     if (d < bestD) { best = e; bestD = d; tie = false; }
     else if (d === bestD && best && best.comps[0].cat !== e.comps[0].cat) tie = true;
@@ -135,10 +143,16 @@ function fuzzyFind(tok, dict) {
   return best && !tie ? best : null;   // deux candidats différents : on ne devine pas
 }
 
-/* Transforme une entrée du dictionnaire en aliments évaluables. */
-function entryItems(entry, portions, extra = {}) {
+/* Transforme une entrée du dictionnaire en aliments évaluables.
+   q = { n: nombre lu ou null, grams: poids lu ou null, mult: taille }.   */
+function entryItems(entry, q, extra = {}) {
+  const ref = PARSE.REF_PORTION_G;
+  const base = cat => {
+    if (q.grams) return q.grams / (entry.kind === 'dish' ? ref.plat : (ref[cat] || ref.default));
+    return q.n ?? 1;
+  };
   return entry.comps.map(c => ({
-    label: entry.kw, cat: c.cat, portions: clampPortions(portions * c.p), source: 'texte',
+    label: entry.kw, cat: c.cat, portions: clampPortions(base(c.cat) * c.p * q.mult), source: 'texte',
     ...(entry.kind === 'dish' ? { dish: entry.kw } : {}), ...extra,
   }));
 }
@@ -164,13 +178,14 @@ export function parseMeal(text, customWords = []) {
     const negated = new Array(toks.length).fill(false);
     let found = 0;
 
-    // 1) mots-clés contenant "sans" ("compote sans sucre"), 2) négation :
-    // ce qui suit "sans" n'est pas mangé ("café sans sucre"), 3) le reste.
-    const SANS = tokens('sans')[0];
-    const ordered = [...dict.filter(e => e.toks.includes(SANS)), null, ...dict.filter(e => !e.toks.includes(SANS))];
+    // 1) mots-clés contenant une négation ("compote sans sucre", "coca zéro"),
+    // 2) négation : ce qui suit "sans", "pas de", "ni", "zéro", "aucun"
+    //    n'est pas mangé ("pas de dessert", "ni beurre ni crème"), 3) le reste.
+    const hasNeg = e => e.toks.some(t => NEGATIONS.has(t));
+    const ordered = [...dict.filter(hasNeg), null, ...dict.filter(e => !hasNeg(e))];
     for (const entry of ordered) {
       if (entry === null) {
-        const k = toks.findIndex((t, i) => t === SANS && !used[i]);
+        const k = toks.findIndex((t, i) => NEGATIONS.has(t) && !used[i]);
         if (k >= 0) for (let i = k; i < toks.length; i++) { used[i] = true; negated[i] = true; }
         continue;
       }
@@ -188,7 +203,7 @@ export function parseMeal(text, customWords = []) {
         }
         if (!ok) continue;
         for (let j = 0; j < n; j++) used[i + j] = true;
-        items.push(...entryItems(entry, portionsBefore(toks, i, used), typo ? { typo } : {}));
+        items.push(...entryItems(entry, quantityBefore(toks, i, used), typo ? { typo } : {}));
         found++;
       }
     }
@@ -202,7 +217,7 @@ export function parseMeal(text, customWords = []) {
       const guess = fuzzyFind(t, dict);
       if (!guess) return;
       used[i] = true;
-      items.push(...entryItems(guess, portionsBefore(toks, i, used), { typo: t }));
+      items.push(...entryItems(guess, quantityBefore(toks, i, used), { typo: t }));
       found++;
     });
     dropFormWords(items, segStart);
@@ -261,21 +276,33 @@ function dropFormWords(items, start) {
   }
 }
 
-/* Cherche une quantité juste avant l'aliment : "2 tranches de jambon". */
-function portionsBefore(toks, start, used) {
-  for (let k = start - 1, steps = 0; k >= 0 && steps < 4; k--, steps++) {
+/* Cherche la quantité juste avant l'aliment :
+   "2 tranches de jambon" (nombre), "300 g de steak" (poids converti en
+   portions), "double cheeseburger", "un peu de fromage" (taille).        */
+const GRAM_UNITS = { g: 1, gr: 1, gramme: 1, kg: 1000 };
+const SIZE = Object.fromEntries(Object.entries(PARSE.SIZE_WORDS).map(([w, v]) => [tokens(w)[0], v]));
+function quantityBefore(toks, start, used) {
+  const q = { n: null, grams: null, mult: 1 };
+  for (let k = start - 1, steps = 0; k >= 0 && steps < 5; k--, steps++) {
     const t = toks[k];
-    if (UNITS.has(t)) return 1;                       // "200 g de saumon" : une portion
+    if (used[k]) break;                               // appartient à l'aliment précédent
     if (/^\d+([.,]\d+)?$/.test(t)) {
-      if (toks[k + 1] && UNITS.has(toks[k + 1])) return 1;
-      return clampPortions(parseFloat(t.replace(',', '.')));
+      const v = parseFloat(t.replace(',', '.'));
+      const unit = toks[k + 1];
+      if (GRAM_UNITS[unit]) q.grams = v * GRAM_UNITS[unit];
+      else if (!UNITS.has(unit)) q.n = v;              // cl, ml : une portion
+      break;
     }
-    if (NUM_WORDS[t]) return clampPortions(NUM_WORDS[t]);
-    if (!LOOKBACK_SKIP.has(t)) return 1;
+    if (UNITS.has(t)) continue;
+    if (NUM_WORDS[t]) { q.n = NUM_WORDS[t]; break; }
+    if (SIZE[t] && toks[k + 1] !== FLOCON) { q.mult *= SIZE[t]; continue; }
+    if (!LOOKBACK_SKIP.has(t)) break;
   }
-  return 1;
+  return q;
 }
-const clampPortions = n => Math.max(0.5, Math.min(PARSE.MAX_PORTIONS_PER_ITEM, n || 1));
+const FLOCON = tokens('flocon')[0];
+/* Bornes : 0,5 à MAX_PORTIONS_PER_ITEM, arrondi à la demi-portion. */
+const clampPortions = n => Math.max(0.5, Math.min(PARSE.MAX_PORTIONS_PER_ITEM, Math.round((n || 1) * 2) / 2));
 
 /* Fusionne deux mentions identiques ("pain... pain"). */
 function mergeSame(items) {
@@ -350,9 +377,16 @@ export function productToItem(product, code = '') {
   };
   if (cat) {
     item.cat = cat;
-    // Composition nettement moins bonne que la catégorie : un niveau de moins.
+    // Composition moins bonne que la catégorie : la composition réelle abaisse
+    // le verdict (1 cran par tranche de 2 niveaux d'écart, arrondi au-dessus).
+    // Pas pour les catégories déjà riches en graisses saturées (fromage...),
+    // dont le niveau tient déjà compte : la fréquence fait le reste.
     const catBase = CATEGORIES[cat].withinLimit;
-    if (known && LEVELS[catBase].score - LEVELS[nutriLevel].score >= 2) penalty++;
+    const gap = LEVELS[catBase].score - LEVELS[nutriLevel].score;
+    if (known && gap > 0 && !CATEGORIES[cat].satRich) {
+      penalty += Math.ceil(gap / 2);
+      notes.push('Composition moins bonne que la moyenne de sa catégorie.');
+    }
     item.nutriPenalty = penalty;
   } else {
     item.cat = null;
@@ -385,7 +419,7 @@ function downgrade(level, steps = 1) {
 export function effectiveMax(catId, profile = {}) {
   const c = CATEGORIES[catId];
   if (!c || c.maxPerWeek === null || c.maxPerWeek === undefined) return null;
-  if (profile.tgHigh && c.tgSensitive) return Math.floor(c.maxPerWeek * PROFILE_RULES.TG_FACTOR);
+  if (profile.tgHigh && c.tgSensitive) return Math.max(c.maxPerWeek >= 1 ? 1 : 0, Math.floor(c.maxPerWeek * PROFILE_RULES.TG_FACTOR));
   return c.maxPerWeek;
 }
 
@@ -498,10 +532,14 @@ export function evaluateMeal(items, entries, profile = {}, at = Date.now(), excl
 /* Verdict global du repas (règles MEAL dans config.js). */
 export function combineMeal(results) {
   if (!results.length) return null;
+  // mealWeight 0 (eau, café, condiments) : ignoré, sauf si le repas ne
+  // contient que cela.
+  const weightOf = r => (r.cat && CATEGORIES[r.cat]?.mealWeight !== undefined ? CATEGORIES[r.cat].mealWeight : 1);
+  const counted = results.some(r => weightOf(r) > 0) ? results.filter(r => weightOf(r) > 0) : results;
   let sum = 0, weight = 0, worst = 2;
-  for (const r of results) {
+  for (const r of counted) {
     const s = LEVELS[r.level].score;
-    const w = Number(r.portions) || 1;
+    const w = (Number(r.portions) || 1) * (weightOf(r) || 1);
     sum += s * w; weight += w;
     worst = Math.min(worst, s);
   }

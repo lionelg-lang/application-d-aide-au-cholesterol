@@ -14,6 +14,7 @@
      why         : explication courte affichée avec le verdict
      swap        : alternative proposée
      reliability : ADMIS / INDICATIF / INCERTAIN (voir config.js)
+     mealWeight  : poids dans le verdict du repas (1 par défaut ; 0 = ignoré)
    Une "portion" = une prise ordinaire (une assiette, un verre, une tranche
    de fromage de 30 g environ...). L'app ne pèse rien : hypothèse assumée.
    ===================================================================== */
@@ -132,7 +133,8 @@ export const CATEGORIES = {
     swap: null,
   },
   boisson_neutre: {
-    label: 'Eau, thé, café filtre', withinLimit: 'bon', overLimit: 'bon',
+    // mealWeight 0 : ne compte pas dans le verdict du repas (voir config.js > MEAL).
+    label: 'Eau, thé, café filtre', withinLimit: 'bon', overLimit: 'bon', mealWeight: 0,
     maxPerWeek: null, minPerWeek: null, reliability: 'ADMIS',
     why: 'Sans effet défavorable sur le cholestérol (sans sucre ni crème).',
     swap: null,
@@ -152,7 +154,7 @@ export const CATEGORIES = {
     swap: null,
   },
   condiment: {
-    label: 'Condiments, épices, herbes', withinLimit: 'neutre', overLimit: 'neutre',
+    label: 'Condiments, épices, herbes', withinLimit: 'neutre', overLimit: 'neutre', mealWeight: 0,
     maxPerWeek: null, minPerWeek: null, reliability: 'ADMIS',
     why: 'Sans effet notable sur le cholestérol aux quantités habituelles. Attention au sel (sauce soja, cornichons) pour la tension.',
     swap: null,
@@ -254,8 +256,23 @@ export const CATEGORIES = {
   alcool: {
     label: 'Alcool', withinLimit: 'occasionnel', overLimit: 'limiter',
     maxPerWeek: 3, minPerWeek: null, tgSensitive: true, reliability: 'INDICATIF',
-    why: 'L\'alcool élève les triglycérides et n\'apporte aucun bénéfice démontré pour le cholestérol. Moins c\'est mieux.',
+    why: 'L\'alcool élève les triglycérides. Il peut augmenter un peu le HDL, mais sans bénéfice cardiovasculaire démontré. Moins c\'est mieux.',
     swap: 'Eau gazeuse, bière ou vin sans alcool.',
+  },
+
+  psyllium: {
+    label: 'Psyllium (fibre soluble)', withinLimit: 'excellent', overLimit: 'excellent',
+    maxPerWeek: null, minPerWeek: null, reliability: 'ADMIS',
+    why: 'Fibre soluble dont l\'effet de baisse du LDL est documenté.',
+    swap: null,
+    advice: 'Le psyllium peut gêner l\'absorption de certains médicaments : demande à ton pharmacien combien de temps espacer sa prise de celle de ton traitement.',
+  },
+  complement_omega3: {
+    label: 'Compléments d\'oméga-3, huile de poisson', withinLimit: 'neutre', overLimit: 'neutre',
+    maxPerWeek: null, minPerWeek: null, reliability: 'INCERTAIN', mealWeight: 0,
+    why: 'Les compléments d\'oméga-3 baissent surtout les triglycérides ; leur effet sur le LDL est faible ou nul. Le poisson gras reste préférable.',
+    swap: null,
+    advice: 'À discuter avec ton médecin, surtout à forte dose.',
   },
 
   /* ----- Alertes traitement (prioritaires) ----- */
@@ -275,6 +292,14 @@ export const CATEGORIES = {
     treatmentAlert: true,
     alert: 'TRAITEMENT : si tu prends une statine, ne prends pas de levure de riz rouge en plus sans l\'accord de ton médecin.',
   },
+  millepertuis: {
+    label: 'Millepertuis (complément)', withinLimit: 'limiter', overLimit: 'limiter',
+    maxPerWeek: 0, minPerWeek: null, reliability: 'ADMIS', mealWeight: 0,
+    why: 'Le millepertuis accélère l\'élimination de nombreux médicaments, dont la simvastatine, et peut en réduire l\'efficacité.',
+    swap: null,
+    treatmentAlert: true,
+    alert: 'TRAITEMENT : le millepertuis peut diminuer l\'efficacité de la simvastatine. Demande l\'avis de ton pharmacien avant d\'en prendre.',
+  },
 };
 
 /* ---------------------------------------------------------------------
@@ -287,7 +312,7 @@ export const CATEGORIES = {
    --------------------------------------------------------------------- */
 const D = {
   legumes: ['légume', 'salade', 'tomate', 'carotte', 'courgette', 'aubergine', 'poivron', 'brocoli', 'chou', 'chou-fleur', 'épinard', 'haricot vert', 'poireau', 'oignon', 'ail', 'champignon', 'concombre', 'radis', 'betterave', 'céleri', 'fenouil', 'asperge', 'artichaut', 'potiron', 'courge', 'potage', 'soupe de légumes', 'ratatouille', 'crudité', 'endive', 'navet', 'petit pois', 'mâche', 'roquette', 'haricot', 'chou de bruxelles', 'blette', 'cresson', 'salsifis', 'panais', 'topinambour', 'butternut', 'maïs', 'gaspacho', 'velouté', 'légumes grillés', 'poêlée de légumes', 'wok de légumes', 'jus de tomate', 'jus de légumes', 'pousse d\'épinard', 'salade verte', 'laitue', 'chicorée', 'pak choï', 'gombo', 'pâtisson', 'soupe', 'minestrone', 'légumes vapeur', 'chou rouge', 'chou blanc', 'chou frisé', 'brocolis vapeur', 'germe de soja', 'tomate cerise', 'macédoine', 'carotte râpée', 'céleri rémoulade'],
-  fruits: ['fruit', 'pomme', 'poire', 'banane', 'orange', 'clémentine', 'mandarine', 'kiwi', 'fraise', 'framboise', 'myrtille', 'cerise', 'abricot', 'pêche', 'prune', 'quetsche', 'raisin', 'ananas', 'mangue', 'melon', 'pastèque', 'compote sans sucre', 'figue', 'citron', 'grenade', 'fruits rouges', 'mûre', 'cassis', 'groseille', 'nectarine', 'litchi', 'papaye', 'fruit de la passion', 'kaki', 'datte', 'pruneau', 'abricot sec', 'fruits secs', 'salade de fruits', 'rhubarbe', 'airelle', 'canneberge', 'mirabelle', 'coing', 'pomme au four'],
+  fruits: ['fruit', 'pomme', 'poire', 'banane', 'orange', 'clémentine', 'mandarine', 'kiwi', 'fraise', 'framboise', 'myrtille', 'cerise', 'abricot', 'pêche', 'prune', 'quetsche', 'raisin', 'ananas', 'mangue', 'melon', 'pastèque', 'compote sans sucre', 'figue', 'citron', 'grenade', 'fruits rouges', 'mûre', 'cassis', 'groseille', 'nectarine', 'litchi', 'papaye', 'fruit de la passion', 'kaki', 'datte', 'pruneau', 'abricot sec', 'fruits secs', 'salade de fruits', 'rhubarbe', 'airelle', 'canneberge', 'mirabelle', 'coing', 'pomme au four', 'agrume'],
   legumineuses: ['lentille', 'pois chiche', 'haricot rouge', 'haricot blanc', 'haricot sec', 'fève', 'gaardebounen', 'flageolet', 'pois cassé', 'houmous', 'falafel au four', 'dal', 'haricot noir', 'haricot coco', 'lingot', 'mogette', 'pois', 'lentille corail', 'lentille verte', 'soupe de lentilles', 'haricot azuki', 'haricot mungo'],
   avoine_orge: ['avoine', 'flocon d\'avoine', 'porridge', 'son d\'avoine', 'muesli sans sucre', 'orge', 'boulgour d\'orge', 'muesli', 'galette d\'avoine', 'pain à l\'avoine', 'flocon d\'orge', 'flocon d\'avoine complet', 'porridge d\'avoine', 'orge mondé', 'avoine complète'],
   fruits_coque: ['noix', 'amande', 'noisette', 'pistache', 'noix de cajou', 'cacahuète nature', 'noix du brésil', 'noix de pécan', 'graine de lin', 'graine de chia', 'graine de courge', 'beurre de cacahuète', 'purée d\'amande', 'cacahuète', 'noix de macadamia', 'graine de tournesol', 'graine', 'mélange de noix', 'cerneau', 'noix de cajou nature', 'tahini', 'tahin', 'purée de sésame', 'sésame'],
@@ -300,7 +325,7 @@ const D = {
   avocat: ['avocat', 'guacamole', 'olive', 'tapenade'],
   soja: ['tofu', 'soja', 'tempeh', 'edamame', 'boisson au soja', 'lait de soja', 'yaourt au soja', 'tofu soyeux', 'protéine de soja', 'steak de soja', 'seitan', 'steak végétal', 'galette végétale', 'boulette végétale', 'haché végétal', 'miso', 'flocon de soja'],
   sterols: ['stérol', 'stanol', 'margarine enrichie', 'pro-activ', 'proactiv', 'benecol'],
-  cereales_completes: ['pain complet', 'pain aux céréales', 'pain de seigle', 'pain noir', 'riz complet', 'pâtes complètes', 'quinoa', 'sarrasin', 'boulgour', 'épeautre', 'pain intégral', 'céréales complètes', 'millet', 'pain multicéréale', 'pain au levain complet', 'galette de sarrasin', 'riz sauvage', 'pop-corn', 'châtaigne', 'marron', 'pain suédois', 'polenta complète', 'pâtes au blé complet', 'farine complète', 'pain d\'épeautre', 'riz noir', 'orge perlé complet', 'flocons de quinoa', 'flocon', 'flocon d\'épeautre', 'flocon de blé', 'flocon de blé complet', 'flocon de seigle', 'flocon de millet', 'flocon de céréales', 'seigle', 'porridge d\'épeautre', 'porridge de sarrasin', 'porridge de quinoa', 'muesli d\'épeautre', 'kamut', 'blé khorasan', 'amarante', 'teff', 'sorgho', 'fonio', 'multicéréale', '5 céréales', '3 céréales'],
+  cereales_completes: ['pain complet', 'pain aux céréales', 'pain de seigle', 'pain noir', 'riz complet', 'pâtes complètes', 'quinoa', 'sarrasin', 'boulgour', 'épeautre', 'pain intégral', 'céréales complètes', 'millet', 'pain multicéréale', 'pain au levain complet', 'galette de sarrasin', 'riz sauvage', 'pop-corn', 'châtaigne', 'marron', 'pain suédois', 'polenta complète', 'pâtes au blé complet', 'farine complète', 'pain d\'épeautre', 'riz noir', 'orge perlé complet', 'flocons de quinoa', 'flocon', 'flocon d\'épeautre', 'flocon de blé', 'flocon de blé complet', 'flocon de seigle', 'flocon de millet', 'flocon de céréales', 'seigle', 'porridge d\'épeautre', 'porridge de sarrasin', 'porridge de quinoa', 'muesli d\'épeautre', 'kamut', 'blé khorasan', 'amarante', 'teff', 'sorgho', 'fonio', 'multicéréale', '5 céréales', '3 céréales', 'riz rouge de camargue'],
   volaille: ['poulet', 'dinde', 'volaille', 'pintade', 'blanc de poulet', 'escalope de dinde', 'filet de poulet', 'lapin', 'escalope', 'cuisse de poulet', 'aiguillette de poulet', 'poulet rôti', 'poulet grillé', 'caille', 'frango', 'coquelet', 'chapon', 'poule', 'viande blanche', 'dinde aux marrons', 'émincé de poulet', 'brochette de poulet', 'poulet tandoori', 'poulet basquaise', 'poulet curry', 'poulet au curry', 'grenouille', 'cuisse de grenouille'],
   laitier_maigre: ['yaourt nature', 'yaourt', 'fromage blanc', 'skyr', 'lait écrémé', 'lait demi-écrémé', 'faisselle', 'yaourt 0%', 'kéfir', 'lait', 'fromage blanc 0%', 'cottage cheese', 'petit-suisse', 'lait fermenté', 'boisson à l\'avoine', 'lait d\'avoine', 'boisson aux amandes', 'lait d\'amande', 'boisson végétale', 'yaourt grec 0%', 'quark', 'yaourt brassé', 'café au lait', 'cappuccino', 'latte', 'café crème', 'lait ribot', 'babeurre'],
   chocolat_noir: ['chocolat noir', 'cacao', 'chocolat noir 70%', 'chocolat 85%'],
@@ -323,12 +348,15 @@ const D = {
   patisserie: ['croissant', 'pain au chocolat', 'viennoiserie', 'brioche', 'pâtisserie', 'gâteau', 'tarte', 'éclair', 'mille-feuille', 'biscuit', 'cookie', 'gaufre', 'crêpe', 'donut', 'muffin', 'madeleine', 'cake', 'pâte feuilletée', 'chausson aux pommes', 'pain aux raisins', 'kouign-amann', 'financier', 'macaron', 'brownie', 'flan pâtissier', 'baba au rhum', 'religieuse', 'paris-brest', 'galette des rois', 'bûche', 'bûche de noël', 'stollen', 'spéculoos', 'speculoos', 'pancake', 'chouquette', 'palmier', 'sablé', 'petit-beurre', 'biscuit sec', 'barre de céréales', 'pâte brisée', 'pâte sablée', 'tarte aux pommes', 'tarte au citron', 'tarte aux fruits', 'clafoutis', 'far breton', 'cannelé', 'pastel de nata', 'cramique', 'craquelin', 'gaufre de liège', 'gaufre de bruxelles', 'tarte au riz', 'pain au lait', 'boxemännchen', 'krapfen', 'apfelstrudel', 'strudel', 'forêt-noire', 'fraisier', 'opéra', 'mille feuille', 'cheesecake', 'brioche tressée', 'kugelhopf', 'kougelhopf'],
   plat_industriel: ['pizza', 'quiche', 'plat préparé', 'feuilleté', 'pizza margherita', 'pizza reine', 'feuilleté au fromage', 'friand', 'tourte', 'empanada', 'plat cuisiné', 'plat surgelé', 'nouilles instantanées', 'quiche aux légumes'],
   chocolat_lait: ['chocolat au lait', 'chocolat blanc', 'barre chocolatée', 'chocolat', 'praline', 'nutella', 'pâte à tartiner', 'chocolat praliné', 'rocher', 'œuf en chocolat', 'chocolat noisette', 'truffe en chocolat', 'mendiant', 'chocolat chaud'],
-  sucre: ['bonbon', 'dessert', 'glace', 'sorbet', 'crème dessert', 'confiture', 'miel', 'sucre', 'mousse au chocolat', 'tiramisu', 'flan', 'compote', 'crème glacée', 'esquimau', 'cornet de glace', 'riz au lait', 'semoule au lait', 'crème brûlée', 'île flottante', 'gelée', 'pâte de fruits', 'nougat', 'caramel', 'guimauve', 'marshmallow', 'sirop d\'érable', 'sirop d\'agave', 'pain d\'épices', 'granola', 'céréales chocolatées', 'céréales sucrées', 'céréales au miel', 'yaourt aux fruits', 'yaourt sucré', 'dessert lacté', 'liégeois', 'compote sucrée', 'fruits au sirop', 'confiserie', 'pâte d\'amande', 'massepain', 'calisson', 'meringue', 'chewing-gum', 'pâtes de fruits'],
-  boisson_sucree: ['soda', 'coca', 'limonade', 'jus de fruit', 'jus d\'orange', 'jus de pomme', 'jus', 'sirop', 'ice tea', 'boisson énergisante', 'smoothie', 'jus d\'orange pressé', 'nectar', 'jus multifruit', 'thé glacé', 'boisson sucrée', 'orangeade', 'tonic', 'ginger ale', 'diabolo', 'sirop à l\'eau', 'milkshake', 'frappuccino', 'boisson aromatisée', 'jus de raisin', 'jus d\'ananas', 'jus de mangue', 'jus de pomme pressé'],
+  sucre: ['bonbon', 'dessert', 'glace', 'sorbet', 'crème dessert', 'confiture', 'miel', 'sucre', 'mousse au chocolat', 'tiramisu', 'flan', 'compote', 'crème glacée', 'esquimau', 'cornet de glace', 'riz au lait', 'semoule au lait', 'crème brûlée', 'île flottante', 'gelée', 'pâte de fruits', 'nougat', 'caramel', 'guimauve', 'marshmallow', 'sirop d\'érable', 'sirop d\'agave', 'pain d\'épices', 'granola', 'céréales chocolatées', 'céréales sucrées', 'céréales au miel', 'yaourt aux fruits', 'yaourt sucré', 'dessert lacté', 'liégeois', 'compote sucrée', 'fruits au sirop', 'confiserie', 'pâte d\'amande', 'massepain', 'calisson', 'meringue', 'chewing-gum', 'pâtes de fruits', 'marmelade', 'gelée de fruits'],
+  boisson_sucree: ['soda', 'coca', 'limonade', 'jus de fruit', 'jus d\'orange', 'jus d\'agrumes', 'jus de pomme', 'jus', 'sirop', 'ice tea', 'boisson énergisante', 'smoothie', 'jus d\'orange pressé', 'nectar', 'jus multifruit', 'thé glacé', 'boisson sucrée', 'orangeade', 'tonic', 'ginger ale', 'diabolo', 'sirop à l\'eau', 'milkshake', 'frappuccino', 'boisson aromatisée', 'jus de raisin', 'jus d\'ananas', 'jus de mangue', 'jus de pomme pressé'],
   alcool: ['vin', 'bière', 'apéritif', 'champagne', 'crémant', 'whisky', 'vodka', 'rhum', 'gin', 'cocktail', 'pastis', 'digestif', 'riesling', 'pinot', 'alcool', 'cidre', 'quetsch', 'eau-de-vie', 'spritz', 'vin rouge', 'vin blanc', 'vin rosé', 'bière blonde', 'bière brune', 'bière ambrée', 'pils', 'pinte', 'kir', 'porto', 'martini', 'ricard', 'sangria', 'mojito', 'cognac', 'armagnac', 'calvados', 'limoncello', 'grappa', 'liqueur', 'vin chaud', 'glühwein', 'mousseux', 'prosecco', 'cava', 'auxerrois', 'elbling', 'rivaner', 'gewurztraminer', 'pinot gris', 'pinot noir', 'chardonnay', 'saké', 'hydromel', 'whiskey', 'téquila', 'amaretto', 'baileys'],
 
-  pamplemousse: ['pamplemousse', 'jus de pamplemousse', 'pomelo', 'orange amère', 'bigarade'],
-  levure_riz_rouge: ['levure de riz rouge', 'riz rouge fermenté', 'monacoline'],
+  pamplemousse: ['pamplemousse', 'jus de pamplemousse', 'pomelo', 'orange amère', 'bigarade', 'marmelade d\'orange amère', 'marmelade de pamplemousse', 'pamplemousse rose'],
+  psyllium: ['psyllium', 'son de psyllium', 'tégument de psyllium', 'ispaghul', 'ispaghula'],
+  complement_omega3: ['oméga 3', 'oméga-3', 'omega 3', 'omega-3', 'gélule d\'oméga 3', 'capsule d\'oméga 3', 'huile de poisson', 'huile de krill', 'huile de foie de morue'],
+  millepertuis: ['millepertuis', 'hypericum', 'st john\'s wort'],
+  levure_riz_rouge: ['levure de riz rouge', 'riz rouge fermenté', 'monacoline', 'levure riz rouge', 'levure rouge de riz', 'levure rouge', 'extrait de levure de riz rouge', 'red yeast rice', 'monascus'],
 };
 
 /* ---------------------------------------------------------------------
