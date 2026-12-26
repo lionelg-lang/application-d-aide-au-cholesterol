@@ -178,4 +178,23 @@ test('flocons : seule l\'avoine ou l\'orge donne le bonus bêta-glucanes', () =>
   assert.deepEqual(cats('flocons'), ['cereales_completes'], 'flocons sans précision : pas de bonus avoine');
 });
 
+test('flocons de X jugés comme X, sans double comptage', () => {
+  const one = (t, cat) => assert.deepEqual(parseMeal(t).items.map(i => i.cat), [cat], t);
+  one('flocons avoine', 'avoine_orge');
+  one('flocons de kamut', 'cereales_completes');
+  one('flocons de teff', 'cereales_completes');
+  one('flocons de sarrasin', 'cereales_completes');
+  one('flocons de pois chiche', 'legumineuses');
+  one('flocons de lentilles', 'legumineuses');
+  one('flocons de pomme de terre', 'pommes_de_terre');
+  one('flocons de noix de coco', 'huile_tropicale');
+  one('flocons de riz complet', 'cereales_completes');
+  one('flocons de riz', 'cereales_raffinees');
+  one('flocons de maïs', 'cereales_raffinees');
+  one("flocons d'orge mondé", 'avoine_orge');
+  one('flocons 5 céréales', 'cereales_completes');
+  one('farine de pois chiche', 'legumineuses');
+  assert.equal(parseMeal('flocons 5 céréales').items[0].portions, 1, '5 céréales n\'est pas une quantité');
+});
+
 console.log(`\n${n} tests réussis.`);

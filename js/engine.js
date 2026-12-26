@@ -48,6 +48,7 @@ const STOP = new Set(tokens(
   'grillé grillée rôti rôtie vapeur four cuit cuite cru crue frais fraîche nature poêlé poêlée sauté sautée mijoté mijotée braisé braisée ' +
   'bouilli bouillie bio léger légère tranché tranchée émincé émincée chaud chaude froid froide tiède entier entière moitié reste restes ' +
   'gros grosse fin fine bon bonne petit-déjeuner brunch apéritif dessert entrée accompagnement garniture façon style recette menu ' +
+  'complet complète mondé mondée instantané instantanée ' +
   'salé salée sucré sucrée mariné marinée vanille vanillé râpé râpée flambé flambée fumé fumée farci farcie gratiné gratinée caramélisé ' +
   'bleu saignant point ton ta tes son sa ses notre votre leur ' +
   'aux à la au aneth thym laurier romarin origan estragon mixte assorti assortie variés variées vert verte rouge blanc blanche noir noire'
@@ -57,6 +58,9 @@ const NUM_WORDS = Object.fromEntries(
   Object.entries({ un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, demi: 0.5 })
     .map(([w, n]) => [tokens(w)[0], n])
 );
+/* Mots de forme : "flocons de X", "farine de X" sont jugés comme X.
+   Le mot de forme seul ("des flocons") garde sa propre catégorie.        */
+const FORM_WORDS = new Set(tokens('flocon farine'));
 const LOOKBACK_SKIP = new Set(tokens('de d des du tranche part portion bol verre tasse morceau poignée cuillère carré assiette petit petite grand grande gros'));
 
 /* Prépare le dictionnaire : mots perso, plats composés, mots simples.
@@ -154,6 +158,7 @@ export function parseMeal(text, customWords = []) {
   const unknown = [];
 
   for (const seg of segments) {
+    const segStart = items.length;
     const toks = tokens(seg);
     const used = new Array(toks.length).fill(false);
     let found = 0;
@@ -178,6 +183,8 @@ export function parseMeal(text, customWords = []) {
       }
     }
 
+    dropFormWords(items, segStart);
+
     // Mots restants : faute de frappe probable ? sinon, aliment inconnu.
     const significant = i => !used[i] && !STOP.has(toks[i]) && !/^\d+([.,]\d+)?$/.test(toks[i]) && !NUM_WORDS[toks[i]];
     toks.forEach((t, i) => {
@@ -188,6 +195,7 @@ export function parseMeal(text, customWords = []) {
       items.push(...entryItems(guess, portionsBefore(toks, i, used), { typo: t }));
       found++;
     });
+    dropFormWords(items, segStart);
     const rest = toks.filter((t, i) => significant(i));
     // key : mots significatifs déjà normalisés (servent de mot-clé perso).
     // partial : le segment contenait aussi des aliments reconnus.
@@ -211,6 +219,16 @@ export function searchFoods(query, customWords = [], limit = 30) {
     kw: e.kw, kind: e.kind,
     parts: e.comps.map(c => ({ cat: c.cat, label: CATEGORIES[c.cat].label, level: CATEGORIES[c.cat].withinLimit, p: c.p })),
   }));
+}
+
+/* Retire "flocons" / "farine" seuls quand le segment nomme aussi l'aliment. */
+function dropFormWords(items, start) {
+  const seg = items.slice(start);
+  const isForm = it => !it.dish && FORM_WORDS.has(tokens(it.label).join(' '));
+  if (seg.some(isForm) && seg.some(it => !isForm(it))) {
+    const keep = seg.filter(it => !isForm(it));
+    items.splice(start, seg.length, ...keep);
+  }
 }
 
 /* Cherche une quantité juste avant l'aliment : "2 tranches de jambon". */
